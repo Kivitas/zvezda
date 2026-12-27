@@ -1,0 +1,65 @@
+import type { DataSource, Envelope } from '../types';
+
+async function req<T>(path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
+  const res = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`${path} returned ${res.status} ${detail.slice(0, 200)}`);
+  }
+  return (await res.json()) as T;
+}
+
+export const httpSource: DataSource = {
+  mock: false,
+  health: () => req('/api/health', undefined, 1500),
+  model: () => req('/api/model'),
+  scenarios: () => req('/api/scenarios'),
+  incidents: () => req('/api/incidents'),
+  incident: (id) => req(`/api/incidents/${encodeURIComponent(id)}`),
+  forecast: (h) => req(`/api/forecast?horizon_s=${h}`),
+  runScenario: (id) => req(`/api/scenarios/${encodeURIComponent(id)}/run`, {}),
+  simControl: (action, speed) => req('/api/sim/control', { action, speed }),
+  setLoad: (group, power_w) => req('/api/loads', { group, power_w }),
+  injectFault: (f) => req('/api/faults', f),
+  tc: (r) => req('/api/tc', r),
+  subscribe(onBatch, onLink) {
+    let ws: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    let delay = 500;
+    const open = () => {
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(`${proto}://${location.host}/ws/telemetry`);
+      ws.onopen = () => {
+        delay = 500;
+        onLink(true);
+      };
+      ws.onmessage = (m) => {
+        try {
+          const data = JSON.parse(String(m.data)) as { batch?: Envelope[] };
+          if (data.batch) onBatch(data.batch);
+        } catch (err) {
+          console.warn('bad telemetry frame', err);
+        }
+      };
+      ws.onclose = () => {
+        onLink(false);
+        if (!closed) {
+          timer = setTimeout(open, delay);
+          delay = Math.min(delay * 2, 5000);
+        }
+      };
+    };
+    open();
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      ws?.close();
+    };
+  },
+};
