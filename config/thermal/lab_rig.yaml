@@ -1,0 +1,92 @@
+# ZVEZDA bench rig thermal/power twin -- lab configuration.
+#
+# The real boards sit on an aluminium base plate ("structure") on standoffs, on a lab
+# bench. Environment: natural convection (h ~ 5-10 W/m^2K, to be fitted), radiation to
+# the room, and conduction from the base plate into the bench (a mount sink at room
+# temperature). heater_1 is the heater board bonded to the "panel_pz" plate, used for
+# TVAC-lite (plan.md 6.3): it replays the orbit absorbed-flux profile.
+# Units as in spacecraft.yaml. surface.area_m2 = area exposed to air.
+name: zvezda-bench-rig
+initial_temp_c: 22.0
+
+environment:
+  type: lab
+  t_room_c: 22.0
+  h_w_m2k: 7.0
+  radiation: true
+  mounts: {structure: 0.5}  # base plate -> bench, W/K
+
+uncertainty:
+  c_rel: 0.10
+  g_rel: 0.15
+  rad_rel: 0.10
+  env_rel: 0.15             # h is the least known parameter on the bench
+  power_rel: 0.05
+
+nodes:
+  - {id: structure, name: Base plate, subsystem: structure, C_j_per_k: 900.0,
+     pos: [0.0, 0.0, -0.08], size: [0.30, 0.30, 0.006], limit_c: 70.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.09, emissivity: 0.15}}
+  - {id: battery, name: Battery emulator resistor, subsystem: power, C_j_per_k: 60.0,
+     pos: [0.08, -0.08, -0.06], size: [0.06, 0.03, 0.03], limit_c: 60.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.008, emissivity: 0.8}}
+  - {id: regulator, name: DC/DC regulator, subsystem: power, C_j_per_k: 4.0,
+     pos: [-0.07, -0.07, -0.07], size: [0.03, 0.03, 0.008], limit_c: 100.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.002, emissivity: 0.8}}
+  - {id: mcu, name: MCU board, subsystem: avionics, C_j_per_k: 25.0,
+     pos: [-0.06, 0.06, -0.05], size: [0.07, 0.07, 0.006], limit_c: 85.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.009, emissivity: 0.85}}
+  - {id: fpga, name: FPGA board, subsystem: avionics, C_j_per_k: 60.0,
+     pos: [0.0, 0.0, -0.03], size: [0.10, 0.10, 0.008], limit_c: 85.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.018, emissivity: 0.85}}
+  - {id: radio, name: Radio module, subsystem: comms, C_j_per_k: 30.0,
+     pos: [0.07, 0.07, -0.05], size: [0.06, 0.04, 0.012], limit_c: 70.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.006, emissivity: 0.85}}
+  - {id: payload, name: Payload dummy load, subsystem: payload, C_j_per_k: 80.0,
+     pos: [0.0, -0.08, -0.04], size: [0.08, 0.06, 0.04], limit_c: 60.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.012, emissivity: 0.85}}
+  - {id: radiator, name: Finned heatsink, subsystem: thermal, C_j_per_k: 120.0,
+     pos: [0.0, 0.14, -0.04], size: [0.20, 0.02, 0.08], limit_c: 70.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.06, emissivity: 0.85}}
+  - {id: panel_pz, name: Heated plate +Z (sun simulator), subsystem: thermal, C_j_per_k: 150.0,
+     pos: [0.0, 0.0, 0.05], size: [0.20, 0.20, 0.004], limit_c: 90.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.08, emissivity: 0.85}}
+  - {id: panel_nz, name: Plate -Z, subsystem: structure, C_j_per_k: 150.0,
+     pos: [0.0, 0.0, -0.10], size: [0.20, 0.20, 0.004], limit_c: 90.0, limit_lo_c: 0.0,
+     surface: {area_m2: 0.04, emissivity: 0.15}}
+
+links:
+  - {a: battery, b: structure, G_w_per_k: 0.20}
+  - {a: regulator, b: structure, G_w_per_k: 0.10}
+  - {a: mcu, b: structure, G_w_per_k: 0.08}
+  - {a: fpga, b: structure, G_w_per_k: 0.12}
+  - {a: fpga, b: mcu, G_w_per_k: 0.03}
+  - {a: radio, b: structure, G_w_per_k: 0.08}
+  - {a: payload, b: structure, G_w_per_k: 0.15}
+  - {a: radiator, b: structure, G_w_per_k: 0.8}
+  - {a: panel_pz, b: structure, G_w_per_k: 0.10}
+  - {a: panel_nz, b: structure, G_w_per_k: 1.0}
+
+radiative:
+  - {a: panel_pz, b: fpga, area_m2: 0.01, eps_eff: 0.6}
+
+power:
+  regulator: {node: regulator, efficiency: 0.85}
+  battery: {node: battery, voltage_v: 7.4, r_int_ohm: 0.5}   # series resistor of the emulator
+  groups:
+    bus_5v:   {nominal_w: 2.0, regulated: true,  nodes: {fpga: 0.6, radio: 0.4}}
+    bus_3v3:  {nominal_w: 0.8, regulated: true,  nodes: {mcu: 0.7, fpga: 0.3}}
+    heater_1: {nominal_w: 0.0, regulated: false, nodes: {panel_pz: 1.0}}
+    payload:  {nominal_w: 1.5, regulated: true,  nodes: {payload: 1.0}}
+
+twin:
+  step_s: 0.1
+  decimation: 1
+  sensor_sigma_c: 0.3
+  power_sigma_w: 0.05
+  model_sigma_floor_c: 0.1
+  ensemble: 16
+  seed: 0
+  assim_gain_per_s: 0.0
+  init_from_measurement: true
+  init_window_s: 30.0

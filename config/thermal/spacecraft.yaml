@@ -1,0 +1,102 @@
+# ZVEZDA spacecraft thermal/power twin -- orbit configuration.
+#
+# Lumped RC network of a ~0.3 m cube bus (frame: +Z towards the sun, sun-pointing).
+# Units: C in J/K, G in W/K, areas in m^2, pos/size in metres (bus centred at the origin,
+# used by the 3D view), limit_c = upper operating limit in degC (limit_lo_c = lower).
+# surface: area_m2 exposed to the environment, IR emissivity, solar absorptivity,
+#          sun_view (projected-area factor to the sun), earth_view (view factor to Earth).
+# Values are engineering estimates for a demonstrator, to be replaced by the
+# calibration fit (plan.md 6.4).
+name: zvezda-bus-orbit
+initial_temp_c: 20.0
+
+environment:
+  type: orbit
+  period_s: 5400.0          # ~90 min LEO
+  eclipse_fraction: 0.35
+  solar_flux_w_m2: 1361.0
+  albedo: 0.30
+  earth_ir_w_m2: 237.0
+  t_space_k: 3.0
+  phase0_s: 0.0             # t = 0 at the sub-solar point (mid-sun)
+  penumbra_s: 10.0
+
+uncertainty:                # 1-sigma relative, log-normal; drives forecast / now-cast bands
+  c_rel: 0.10
+  g_rel: 0.15
+  rad_rel: 0.10
+  env_rel: 0.08
+  power_rel: 0.05
+
+nodes:
+  - {id: structure, name: Structure / main deck, subsystem: structure, C_j_per_k: 1200.0,
+     pos: [0.0, 0.0, -0.08], size: [0.27, 0.27, 0.012], limit_c: 70.0, limit_lo_c: -30.0}
+  - {id: battery, name: Battery pack, subsystem: power, C_j_per_k: 220.0,
+     pos: [0.06, -0.06, -0.05], size: [0.08, 0.06, 0.04], limit_c: 45.0, limit_lo_c: 0.0}
+  - {id: regulator, name: DC/DC regulator, subsystem: power, C_j_per_k: 4.0,
+     pos: [-0.07, -0.07, -0.065], size: [0.03, 0.03, 0.008], limit_c: 100.0, limit_lo_c: -40.0}
+  - {id: mcu, name: OBC microcontroller, subsystem: avionics, C_j_per_k: 25.0,
+     pos: [-0.05, 0.05, 0.0], size: [0.07, 0.07, 0.006], limit_c: 85.0, limit_lo_c: -40.0}
+  - {id: fpga, name: FPGA avionics board, subsystem: avionics, C_j_per_k: 60.0,
+     pos: [0.0, 0.0, 0.04], size: [0.10, 0.10, 0.008], limit_c: 85.0, limit_lo_c: -40.0}
+  - {id: radio, name: Radio, subsystem: comms, C_j_per_k: 35.0,
+     pos: [0.07, 0.07, 0.0], size: [0.06, 0.04, 0.012], limit_c: 70.0, limit_lo_c: -30.0}
+  - {id: payload, name: Payload, subsystem: payload, C_j_per_k: 120.0,
+     pos: [0.0, -0.07, 0.09], size: [0.10, 0.08, 0.06], limit_c: 60.0, limit_lo_c: -20.0}
+  - {id: radiator, name: Radiator (+Y), subsystem: thermal, C_j_per_k: 180.0,
+     pos: [0.0, 0.155, 0.0], size: [0.28, 0.006, 0.28], limit_c: 70.0, limit_lo_c: -60.0,
+     surface: {area_m2: 0.03, emissivity: 0.85, absorptivity: 0.15, sun_view: 0.0, earth_view: 0.25}}
+  - {id: panel_pz, name: Solar panel +Z (sun), subsystem: power, C_j_per_k: 270.0,
+     pos: [0.0, 0.0, 0.155], size: [0.30, 0.30, 0.008], limit_c: 100.0, limit_lo_c: -80.0,
+     surface: {area_m2: 0.09, emissivity: 0.85, absorptivity: 0.55, sun_view: 1.0, earth_view: 0.10}}
+  - {id: panel_nz, name: Panel -Z, subsystem: structure, C_j_per_k: 250.0,
+     pos: [0.0, 0.0, -0.155], size: [0.30, 0.30, 0.008], limit_c: 100.0, limit_lo_c: -80.0,
+     surface: {area_m2: 0.09, emissivity: 0.10, absorptivity: 0.15, sun_view: 0.0, earth_view: 0.30}}
+  - {id: panel_px, name: Panel +X, subsystem: structure, C_j_per_k: 250.0,
+     pos: [0.155, 0.0, 0.0], size: [0.008, 0.30, 0.30], limit_c: 100.0, limit_lo_c: -80.0,
+     surface: {area_m2: 0.09, emissivity: 0.10, absorptivity: 0.15, sun_view: 0.05, earth_view: 0.25}}
+  - {id: panel_nx, name: Panel -X, subsystem: structure, C_j_per_k: 250.0,
+     pos: [-0.155, 0.0, 0.0], size: [0.008, 0.30, 0.30], limit_c: 100.0, limit_lo_c: -80.0,
+     surface: {area_m2: 0.09, emissivity: 0.10, absorptivity: 0.15, sun_view: 0.05, earth_view: 0.25}}
+
+links:                      # conduction, W/K
+  - {a: battery, b: structure, G_w_per_k: 0.6}
+  - {a: regulator, b: structure, G_w_per_k: 0.12}
+  - {a: regulator, b: battery, G_w_per_k: 0.03}
+  - {a: mcu, b: structure, G_w_per_k: 0.25}
+  - {a: fpga, b: structure, G_w_per_k: 0.30}
+  - {a: fpga, b: mcu, G_w_per_k: 0.05}
+  - {a: radio, b: structure, G_w_per_k: 0.25}
+  - {a: payload, b: structure, G_w_per_k: 0.30}
+  - {a: radiator, b: structure, G_w_per_k: 0.8}
+  - {a: panel_pz, b: structure, G_w_per_k: 0.6}
+  - {a: panel_nz, b: structure, G_w_per_k: 0.40}
+  - {a: panel_px, b: structure, G_w_per_k: 0.40}
+  - {a: panel_nx, b: structure, G_w_per_k: 0.40}
+
+radiative:                  # internal radiation: r = sigma * area_m2 * eps_eff
+  - {a: panel_pz, b: fpga, area_m2: 0.01, eps_eff: 0.5}
+  - {a: panel_pz, b: payload, area_m2: 0.01, eps_eff: 0.5}
+  - {a: panel_pz, b: structure, area_m2: 0.06, eps_eff: 0.05}
+  - {a: panel_nz, b: structure, area_m2: 0.06, eps_eff: 0.3}
+
+power:
+  regulator: {node: regulator, efficiency: 0.85}
+  battery: {node: battery, voltage_v: 7.4, r_int_ohm: 0.12}
+  groups:
+    bus_5v:   {nominal_w: 2.0, regulated: true,  nodes: {fpga: 0.6, radio: 0.4}}
+    bus_3v3:  {nominal_w: 0.8, regulated: true,  nodes: {mcu: 0.7, fpga: 0.3}}
+    heater_1: {nominal_w: 0.0, regulated: false, nodes: {battery: 1.0}}
+    payload:  {nominal_w: 1.5, regulated: true,  nodes: {payload: 1.0}}
+
+twin:                       # TwinStage defaults (constructor keyword arguments)
+  step_s: 0.1
+  decimation: 1
+  sensor_sigma_c: 0.25
+  power_sigma_w: 0.05
+  model_sigma_floor_c: 0.05
+  ensemble: 16
+  seed: 0
+  assim_gain_per_s: 0.0     # open loop; see zvezda/twin/stage.py for the reasoning
+  init_from_measurement: true
+  init_window_s: 30.0
