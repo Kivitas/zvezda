@@ -1,0 +1,17 @@
+menu "ZVEZDA node credentials (fallback when NVS has no value)"
+    config ZV_WIFI_SSID
+        string "Wi-Fi SSID"
+        default ""
+    config ZV_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+    config ZV_MQTT_URI
+        string "MQTT broker URI, e.g. mqtt://192.168.1.10:1883"
+        default ""
+    config ZV_MQTT_USERNAME
+        string "MQTT username (per node)"
+        default "node1"
+    config ZV_MQTT_PASSWORD
+        string "MQTT password"
+        default ""
+endmenu

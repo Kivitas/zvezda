@@ -1,0 +1,25 @@
+# nanopb size limits for proto/zvezda.proto (used by the ESP32 firmware only).
+# max_size includes the terminating NUL for strings.
+# Regenerate firmware/lib/zv_proto with firmware/tools/gen_nanopb.sh.
+zvezda.v1.Envelope.source_id        max_size:32
+zvezda.v1.ThermalReading.node       max_size:24
+zvezda.v1.PowerReading.channel      max_size:16
+zvezda.v1.LoadCommand.group         max_size:16
+zvezda.v1.TwinPrediction.node       max_size:24
+zvezda.v1.Residual.channel          max_size:48
+zvezda.v1.Event.code                max_size:24
+zvezda.v1.Event.subsystem           max_size:12
+zvezda.v1.Event.channel             max_size:48
+zvezda.v1.Event.message             max_size:128
+zvezda.v1.Event.level               max_size:4
+# Event.data is a google.protobuf.Struct (recursive): written by a callback in zv_node.
+zvezda.v1.Event.data                type:FT_CALLBACK
+# The firmware only puts numbers that are floats or strings in `data`.
+zvezda.v1.Event.data_ints           type:FT_IGNORE
+zvezda.v1.ModeChange.reason         max_size:64
+zvezda.v1.Housekeeping.params       max_count:12
+zvezda.v1.Housekeeping.ParamsEntry.key max_size:24
+zvezda.v1.TcReport.stage            max_size:12
+zvezda.v1.TcReport.detail           max_size:96
+zvezda.v1.IncidentNotice.incident_id max_size:24
+zvezda.v1.IncidentNotice.title      max_size:64

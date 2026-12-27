@@ -1,0 +1,47 @@
+# Hardware description of the ESP32-S3 thermal node "node1" (lab rig).
+# After editing run:  python3 firmware/tools/gen_hw_config.py
+# No secrets here: Wi-Fi and MQTT credentials live in NVS / menuconfig (firmware/README.md).
+node: node1
+thermal_config: config/thermal/lab_rig.yaml   # node ids, load groups
+
+gpio:
+  onewire: 4        # DS18B20 data, 4.7 kOhm pull-up to 3V3
+  heater_pwm: 5     # MOSFET gate driver input, external 10 kOhm pull-down
+  arm: 6            # physical ARM switch, active high
+  sync: 7           # optional wired sync pulse input (unused for now)
+  i2c_sda: 8
+  i2c_scl: 9
+
+heater:
+  group: heater_1
+  pwm_hz: 1000
+  supply_v: 7.4
+  resistance_ohm: 10.0   # MEASURE the real heater; full-scale power = V^2 / R
+  max_w: 5.0             # software clamp (the thermal fuse is the hardware limit)
+
+# A failed DS18B20 read (CRC, no presence) is retried once in the same cycle. The supervisor
+# is told NaN (which isolates the probe until MODE_RECOVER) only after this many consecutive
+# failed 1 s cycles. The heater is off meanwhile if the failing probe is on a heated node.
+probe_fail_cycles: 3
+
+ina226:
+  # cal_gain: measured current / INA226 reading (calibrate with a bench meter).
+  - {group: bus_5v,   address: 0x40, shunt_ohm: 0.1, cal_gain: 1.0}
+  - {group: heater_1, address: 0x41, shunt_ohm: 0.1, cal_gain: 1.0}
+
+# DS18B20 ROM code (16 hex digits, as printed by the node at boot: family first,
+# CRC last) -> lab_rig node. All zeros = not yet assigned: the node reports NaN and
+# the onboard supervisor treats that sensor as failed (fail-safe: heating stays off).
+# Delete entries for nodes that physically have no probe. Every node heated by the
+# heater group (panel_pz) MUST keep a probe.
+probes:
+  - {node: structure, rom: "0000000000000000"}
+  - {node: battery,   rom: "0000000000000000"}
+  - {node: regulator, rom: "0000000000000000"}
+  - {node: mcu,       rom: "0000000000000000"}
+  - {node: fpga,      rom: "0000000000000000"}
+  - {node: radio,     rom: "0000000000000000"}
+  - {node: payload,   rom: "0000000000000000"}
+  - {node: radiator,  rom: "0000000000000000"}
+  - {node: panel_pz,  rom: "0000000000000000"}
+  - {node: panel_nz,  rom: "0000000000000000"}

@@ -1,0 +1,10 @@
+.pio/
+sdkconfig
+sdkconfig.esp32s3
+sdkconfig.native
+dependencies.lock
+managed_components/
+build/
+host/build/
+nvs_secrets.csv
+nvs_secrets.bin

@@ -1,0 +1,19 @@
+# Credentials: leave the placeholders empty here (this file is in git). Provision NVS or
+# use "pio run -t menuconfig" (writes sdkconfig.esp32s3, which is git-ignored).
+CONFIG_ZV_WIFI_SSID=""
+CONFIG_ZV_WIFI_PASSWORD=""
+CONFIG_ZV_MQTT_URI=""
+CONFIG_ZV_MQTT_USERNAME="node1"
+CONFIG_ZV_MQTT_PASSWORD=""
+
+# Safety: a hung task resets the chip (heater GPIO goes low).
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESPTOOLPY_FLASHSIZE_8MB=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096

@@ -58,7 +58,7 @@ typedef char zv_assert_out[(ZV_MAX_OUT <= 255) ? 1 : -1];
 static zv_supervisor_t g_instance;
 
 /* ------------------------------------------------------------------ helpers */
-static bool finite(zv_real_t v) { return isfinite(v) != 0; }
+static bool zv_finite(zv_real_t v) { return isfinite(v) != 0; }
 static double us_to_s(uint64_t d) { return (double)d / 1e6; }
 
 static void push(zv_outbuf_t *out, const zv_out_t *o) {
@@ -325,9 +325,9 @@ static void tick(zv_supervisor_t *s, uint64_t t_us, zv_outbuf_t *out) {
 /* Supervisor._plausibility: returns a zv_cause_t (0 = plausible). */
 static uint8_t plausibility(const zv_config_t *c, uint64_t t, zv_src_t *st, zv_real_t v) {
   uint8_t cause = ZV_CAUSE_NONE;
-  if (!finite(v)) return ZV_CAUSE_NONFINITE;
+  if (!zv_finite(v)) return ZV_CAUSE_NONFINITE;
   if (!(c->range_lo_c <= v && v <= c->range_hi_c)) cause = ZV_CAUSE_RANGE;
-  if (!cause && st->has_last && t > st->last_us && finite(st->last_c)) {
+  if (!cause && st->has_last && t > st->last_us && zv_finite(st->last_c)) {
     zv_real_t rate = (zv_real_t)fabs(v - st->last_c) / us_to_s(t - st->last_us);
     if (rate > c->max_rate_c_per_s) cause = ZV_CAUSE_RATE;
   }
@@ -359,7 +359,7 @@ static void thermal(zv_supervisor_t *s, uint64_t t, uint8_t n, uint8_t i, zv_rea
   has_prev = st->has_last;
   prev_us = st->last_us;
   cause = plausibility(c, t, st, v);
-  if (finite(v)) {
+  if (zv_finite(v)) {
     st->last_c = v;
     st->last_us = t;
     st->has_last = true;
@@ -471,7 +471,7 @@ static bool command_load(zv_supervisor_t *s, uint8_t g, zv_real_t w, bool author
   zv_real_t cap = 0.0;
   bool limited;
   uint8_t why;
-  if (g >= s->cfg->n_groups || !finite(w) || w < 0) {
+  if (g >= s->cfg->n_groups || !zv_finite(w) || w < 0) {
     blocked(out, t, g < s->cfg->n_groups ? g : (uint8_t)NONE, w, 0.0, ZV_ACT_REJECTED, ZV_BLOCK_NONE);
     return false;
   }
@@ -545,7 +545,7 @@ void zv_on_thermal(zv_supervisor_t *s, uint8_t node, uint8_t source, float temp_
 
 void zv_on_power(zv_supervisor_t *s, uint8_t group, float power_w, uint64_t t_us, zv_outbuf_t *out) {
   tick(s, t_us, out);
-  if (group >= s->cfg->n_groups || !finite((zv_real_t)power_w)) return;
+  if (group >= s->cfg->n_groups || !zv_finite((zv_real_t)power_w)) return;
   power_check(s, s->t_us, group, (zv_real_t)power_w, out);
 }
 
