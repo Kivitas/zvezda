@@ -23,6 +23,7 @@ APID_IDLE = 0x7FF
 PRIMARY_HEADER_LEN = 6
 TIME_LEN = 8
 CRC_LEN = 2
+# Largest data field the 16-bit length word can describe; shared by encode() and PacketFramer.
 MAX_DATA_FIELD_LEN = 65536
 MAX_PAYLOAD_LEN = MAX_DATA_FIELD_LEN - TIME_LEN - CRC_LEN
 
@@ -115,14 +116,21 @@ class PacketFramer:
 
     A candidate is accepted only if its header is plausible and its CRC is valid; otherwise one
     byte is discarded and the search continues. A false header can delay following packets by at
-    most ``max_data_len`` bytes of further input, so keep that limit close to the real maximum.
+    most ``max_data_len`` bytes of further input (:meth:`flush` recovers them at end of stream). The
+    default accepts everything :func:`encode` can produce; on a slow or noisy link, lower it to the
+    largest data field actually sent.
+
+    Counters: ``dropped_bytes`` is every byte discarded while searching, ``crc_errors`` the complete
+    candidates that failed the CRC, and ``length_rejects`` the otherwise plausible headers whose
+    length exceeded ``max_data_len`` (their bytes are also discarded, so they count as dropped).
     """
 
-    def __init__(self, max_data_len: int = 8192, apids: Collection[int] | None = None) -> None:
+    def __init__(self, max_data_len: int = MAX_DATA_FIELD_LEN, apids: Collection[int] | None = None) -> None:
         self.max_data_len = max_data_len
         self.apids = None if apids is None else frozenset(apids)
         self.dropped_bytes = 0
         self.crc_errors = 0
+        self.length_rejects = 0
         self._buf = bytearray()
 
     def feed(self, chunk: bytes) -> list[Packet]:
@@ -143,6 +151,7 @@ class PacketFramer:
         self._buf.clear()
         self.dropped_bytes = 0
         self.crc_errors = 0
+        self.length_rejects = 0
 
     def _drop(self) -> None:
         del self._buf[0]
@@ -150,13 +159,18 @@ class PacketFramer:
 
     def _plausible(self) -> bool:
         word0, word1, length = _HEADER.unpack_from(self._buf)
-        return (
+        if not (
             word0 >> 13 == 0
-            and bool(word0 & 0x0800)
+            and word0 & 0x0800
             and word1 >> 14 == SEQ_UNSEGMENTED
-            and TIME_LEN + CRC_LEN <= length + 1 <= self.max_data_len
+            and length + 1 >= TIME_LEN + CRC_LEN
             and (self.apids is None or word0 & 0x7FF in self.apids)
-        )
+        ):
+            return False
+        if length + 1 > self.max_data_len:
+            self.length_rejects += 1
+            return False
+        return True
 
     def _scan(self) -> list[Packet]:
         packets: list[Packet] = []

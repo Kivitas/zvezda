@@ -94,3 +94,29 @@ def test_framer_apid_filter_and_reset():
     assert [p.apid for p in framer.feed(a + b)] == [0x11]
     framer.reset()
     assert framer.dropped_bytes == 0
+
+
+def test_framer_default_accepts_large_packets():
+    payload = bytes(range(256)) * 56  # 14 KB
+    big = packet.encode(0x102, 1, 2, payload)
+    largest = packet.encode(0x102, 2, 3, bytes(packet.MAX_PAYLOAD_LEN))
+    framer = PacketFramer()
+    stream = big + largest
+    found = []
+    for i in range(0, len(stream), 1024):
+        found += framer.feed(stream[i:i + 1024])
+    assert [p.payload for p in found] == [payload, bytes(packet.MAX_PAYLOAD_LEN)]
+    assert (framer.dropped_bytes, framer.length_rejects) == (0, 0)
+
+
+def test_framer_counts_length_rejects_apart_from_noise():
+    good = packet.encode(0x10, 1, 2, b"ok")
+    framer = PacketFramer(max_data_len=64)
+    assert framer.feed(b"\xff" * 10) == []
+    assert framer.length_rejects == 0
+    oversize = packet.encode(0x10, 0, 0, bytes(100))
+    assert [p.seq for p in framer.feed(oversize + good)] == [1]
+    assert framer.length_rejects == 1
+    assert framer.dropped_bytes == 10 + len(oversize)
+    framer.reset()
+    assert framer.length_rejects == 0

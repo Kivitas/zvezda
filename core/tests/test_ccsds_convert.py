@@ -6,7 +6,16 @@ import numpy as np
 import pytest
 
 from tests.fixtures.sample_envelopes import sample_envelopes
-from zvezda.ccsds import APID_BY_TYPE, envelope_to_packet, from_proto, packet, packet_to_envelope, to_proto
+from zvezda.ccsds import (
+    APID_BY_TYPE,
+    SequenceCounter,
+    apid_for,
+    envelope_to_packet,
+    from_proto,
+    packet,
+    packet_to_envelope,
+    to_proto,
+)
 from zvezda.ccsds.pb import zvezda_pb2 as pb
 from zvezda.messages import PAYLOAD_TYPES, Envelope, Event, Mode, Severity, SourceKind, ThermalReading
 
@@ -72,6 +81,33 @@ def test_sequence_count_wraps_but_seq_is_kept():
     env = replace(SAMPLES[0], seq=70_000)
     assert packet.decode(envelope_to_packet(env)).seq == 70_000 % 16384
     assert packet_to_envelope(envelope_to_packet(env)).seq == 70_000
+
+
+def test_counter_counts_per_apid():
+    thermal = next(e for e in SAMPLES if e.type == "thermal")
+    power = next(e for e in SAMPLES if e.type == "power")
+    counter = SequenceCounter()
+    envs = [replace(thermal, seq=900), replace(power, seq=5), replace(thermal, source_id="other", seq=3)]
+    data = [envelope_to_packet(e, counter=counter) for e in envs]
+    assert [packet.decode(d).seq for d in data] == [0, 0, 1]
+    assert [packet_to_envelope(d) for d in data] == envs
+
+
+def test_counter_wraps_at_16384():
+    counter = SequenceCounter()
+    assert [counter.next(0x10) for _ in range(16384)] == list(range(16384))
+    assert counter.next(0x10) == 0
+    assert counter.next(0x11) == 0
+
+
+def test_apid_for_node_offsets():
+    env = replace(SAMPLES[0], source_id="n1")
+    base = APID_BY_TYPE[env.type]
+    assert apid_for(env) == apid_for(env, {"n2": 0x100}) == base
+    assert apid_for(env, {"n1": 0x200}) == base + 0x200
+    for bad in (1, -0x100, 0x800):
+        with pytest.raises(packet.PacketError):
+            apid_for(env, {"n1": bad})
 
 
 def test_bad_inputs():
