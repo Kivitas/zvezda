@@ -1,0 +1,33 @@
+# TVAC-lite default profile (zvezda.tvac; plan.md 6.3, docs/calibration.md).
+# The absorbed heat of the spacecraft's sun-facing panel over a ~90-min LEO orbit is replayed on the
+# bench heater (heater_1 on the panel_pz plate), time-compressed. Eclipse = heater down.
+name: leo_default
+spacecraft: config/thermal/spacecraft.yaml
+spacecraft_node: panel_pz          # node whose absorbed flux (sun + albedo + Earth IR) is replayed
+orbit:                             # zvezda.twin.OrbitEnvironment arguments
+  period_s: 5400.0
+  eclipse_fraction: 0.35
+  solar_flux_w_m2: 1361.0
+  albedo: 0.30
+  earth_ir_w_m2: 237.0
+  phase0_s: 0.0                    # start at the sub-solar point (mid-sun)
+  penumbra_s: 10.0
+compression: 6.0                   # bench s = orbit s / 6: one orbit = 900 s, eclipse = 315 s (~2.4 tau of panel_pz)
+bench:
+  config: config/thermal/lab_rig.yaml
+  node: panel_pz
+  group: heater_1
+  heater_max_w: 5.0                # = firmware clamp (config/hw/node1.yaml heater.max_w)
+scaling:
+  mode: peak                       # peak | area_ratio | gain (see zvezda/tvac/profile.py)
+  peak_w: 4.0                      # orbit peak (~70 W in flight) -> 4 W on the bench; flux-preserving would clip
+  gain: 1.0
+  offset_w: 0.0
+update_s: 10.0                     # bench seconds between heater updates
+deadband_w: 0.05                   # skip updates smaller than this
+quantum_w: 0.01
+orbits: 3
+start_delay_s: 30.0                # after start: wait for link, ARM switch and NOMINAL
+safety:
+  hold_modes: [SAFE, SURVIVAL]     # node in one of these -> heater 0, run aborted
+  stale_hk_s: 5.0                  # no node housekeeping for this long -> heater 0, hold

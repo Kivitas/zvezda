@@ -31,3 +31,4 @@ deploy/mosquitto/*.passwd
 !.vscode/extensions.json
 .DS_Store
 recordings/tmp/
+recordings/calib_demo/
