@@ -1,0 +1,7 @@
+# PUS-lite telecommand rules (plan.md 5.5).
+arm_timeout_s: 10.0
+hazard_load_factor: 1.5        # SET_LOAD above nominal_w * factor needs arm + execute
+max_load_w: 10.0               # SET_LOAD above this is always rejected
+heater_group: heater_1
+heater_on_w: 1.0               # power commanded by HEATER_ENABLE{on: true}
+hardware_target_prefixes: ["hw:"]   # FAULT_INJECT targets that are physical hardware

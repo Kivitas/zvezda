@@ -1,0 +1,20 @@
+# Onboard supervisor (firmware-equivalent) rules. Red limit = node limit_c from the
+# spacecraft config; yellow = red - yellow_margin_c.
+thermal:
+  yellow_margin_c: 10.0
+  debounce_samples: 3          # consecutive samples >= red (or critical) before acting
+  hysteresis_c: 2.0            # a yellow/red flag clears below limit - hysteresis
+  critical_margin_c: 15.0      # critical = red + margin -> SURVIVAL
+  critical_c: {battery: 55.0}  # per-node override
+power:
+  margin_w: 0.5                # overcurrent: measured > commanded + margin ...
+  persist_s: 2.0               # ... continuously for this long
+  protected_groups: [bus_3v3]  # never switched off (feeds the supervisor itself): SAFE only
+heartbeat:
+  param: ground_heartbeat      # Housekeeping parameter that counts as host contact
+  timeout_s: 5.0
+  require_from_boot: true      # false = start watching only after the first heartbeat
+isolation:
+  codes: [PLAUS_RANGE, PLAUS_RATE, PLAUS_STUCK]   # L0 event codes that isolate a channel
+self_test:
+  auto: true                   # run the BOOT self-test on the first input

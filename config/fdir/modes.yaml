@@ -1,0 +1,8 @@
+# Allowed-load policy per mode (plan.md 4.1).
+# Each mode: `default` = cap for groups not listed, `caps` = per-group cap in watts.
+# null = unrestricted, 0 = shed, >0 = reduced (commands are clamped to this value).
+BOOT:     {default: 0.0, caps: {bus_3v3: null, bus_5v: null}}
+NOMINAL:  {default: null}
+DEGRADED: {default: null}
+SAFE:     {default: 0.0, caps: {bus_3v3: null, bus_5v: 1.0, heater_1: 0.0, payload: 0.0}}
+SURVIVAL: {default: 0.0, caps: {bus_3v3: null}}
