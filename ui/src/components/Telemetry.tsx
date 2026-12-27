@@ -1,24 +1,41 @@
 import type { Model } from '../types';
 import { SEVERITY, subsystemColor } from '../lib/theme';
 import { useTelemetry } from '../lib/hooks';
-import { useStore, type Telemetry as Data } from '../store/store';
+import { baseChannel, secondaryKeys, useStore, type Telemetry as Data } from '../store/store';
 import { Chart, type Marker } from './Chart';
 import { Panel, Tabs } from './Panel';
 
 const markersFor = (d: Data, channel: string): Marker[] =>
   d.events
-    .filter((e) => e.channel === channel && /^(ANOM_|PLAUS_|FDIR_)/.test(e.code))
+    .filter((e) => baseChannel(e.channel) === channel && /^(ANOM_|PLAUS_|FDIR_)/.test(e.code))
     .map((e) => ({ t: e.t_us / 1e6, color: SEVERITY[e.severity] }));
 
-/** Align twin (mean, lo, hi) and measurements on the union of their 1 s buckets. */
-function nodeSeries(d: Data, node: string): number[][] {
-  const twin = d.series.get(`twin.${node}`)?.columns() ?? [[], [], [], []];
-  const meas = d.series.get(`thermal.${node}`)?.columns() ?? [[], []];
-  const m = new Map(meas[0].map((t, i) => [t, meas[1][i]]));
-  const tw = new Map(twin[0].map((t, i) => [t, i]));
-  const xs = Array.from(new Set([...twin[0], ...meas[0]])).sort((a, b) => a - b);
-  const col = (k: number) => xs.map((t) => (tw.has(t) ? twin[k][tw.get(t)!] : null) as number);
-  return [xs, col(3), col(2), col(1), xs.map((t) => (m.get(t) ?? null) as number)];
+const SECONDARY = ['#e8f27a', '#7ee0c8', '#ff9ad5'];
+
+/** Join column sets ([t, ...values]) on the union of their 1 s buckets; missing = null. */
+function join(sets: number[][][]): number[][] {
+  const xs = Array.from(new Set(sets.flatMap((s) => s[0]))).sort((a, b) => a - b);
+  const cols = sets.flatMap((set) => {
+    const at = new Map(set[0].map((t, i) => [t, i]));
+    return set.slice(1).map((c) => xs.map((t) => (at.has(t) ? c[at.get(t)!] : null) as number));
+  });
+  return [xs, ...cols];
+}
+
+/** Twin (hi, lo, mean), primary measurement, then one column per secondary source. */
+function nodeSeries(d: Data, node: string, extra: string[]): number[][] {
+  const [t, mean, lo, hi] = d.series.get(`twin.${node}`)?.columns() ?? [[], [], [], []];
+  const cols = (key: string) => d.series.get(key)?.columns() ?? [[], []];
+  return join([[t, hi, lo, mean], cols(`thermal.${node}`), ...extra.map(cols)]);
+}
+
+/** Primary residual with its 2 sigma envelope, then one column per secondary residual. */
+function residualSeries(d: Data, node: string, extra: string[]): number[][] {
+  const [t, value, sigma] = d.series.get(`residual.thermal.${node}`)?.columns() ?? [[], [], []];
+  return join([
+    [t, sigma.map((s) => 2 * s), sigma.map((s) => -2 * s), value],
+    ...extra.map((key) => d.series.get(key)!.columns().slice(0, 2)),
+  ]);
 }
 
 function NodeView({ model, data }: { model: Model; data: Data }) {
@@ -29,11 +46,19 @@ function NodeView({ model, data }: { model: Model; data: Data }) {
   const color = subsystemColor(node.subsystem);
   const meas = data.series.get(`thermal.${node.id}`)?.latest()?.[1];
   const twin = data.series.get(`twin.${node.id}`)?.latest();
-  const resRing = data.series.get(`residual.thermal.${node.id}`)?.columns();
-  const res = resRing
-    ? [resRing[0], resRing[2].map((s) => 2 * s), resRing[2].map((s) => -2 * s), resRing[1]]
-    : [[], [], [], []];
-  const lastRes = resRing?.[1].at(-1);
+  const extra = secondaryKeys(data.series, `thermal.${node.id}`);
+  const resExtra = secondaryKeys(data.series, `residual.thermal.${node.id}`);
+  const lastRes = data.series.get(`residual.thermal.${node.id}`)?.latest()?.[1];
+  const sourceName = (key: string) => key.split('@')[1];
+  // the same source has the same colour in both charts
+  const sources = [...new Set([...extra, ...resExtra].map(sourceName))];
+  const extraLine = (key: string) => ({
+    label: sourceName(key),
+    color: SECONDARY[sources.indexOf(sourceName(key)) % SECONDARY.length],
+    dash: [3, 3],
+    width: 1.2,
+    spanGaps: true, // backup sensors sample slower than the probe
+  });
   const markers = markersFor(data, `thermal.${node.id}`);
   const range: [number, number] | null =
     focus?.channel === `thermal.${node.id}` ? [focus.t_from_us / 1e6, focus.t_to_us / 1e6] : null;
@@ -57,18 +82,20 @@ function NodeView({ model, data }: { model: Model; data: Data }) {
         <div><dt>Residual</dt><dd>{lastRes === undefined ? '--' : `${lastRes >= 0 ? '+' : ''}${lastRes.toFixed(1)}`}<small>°C</small></dd></div>
       </dl>
       <div className="legend">
-        <span style={{ color }}>measured</span>
+        <span style={{ color }}>{extra.length ? 'probe' : 'measured'}</span>
+        {sources.map((s, i) => <span key={s} style={{ color: SECONDARY[i % SECONDARY.length] }}>{s} (dashed)</span>)}
         <span className="muted">twin (dashed) and band</span>
         {range && <span className="focus-tag">showing incident window</span>}
       </div>
       <div className="chart-main">
         <Chart
-          data={nodeSeries(data, node.id)}
+          data={nodeSeries(data, node.id, extra)}
           lines={[
             { label: 'hi', color: '#33507c', width: 1 },
             { label: 'lo', color: '#33507c', width: 1 },
             { label: 'twin', color: '#b9c8de', dash: [5, 4] },
             { label: 'measured', color, width: 1.8 },
+            ...extra.map(extraLine),
           ]}
           band={[1, 2]}
           bandColor="rgba(120,160,220,0.14)"
@@ -79,11 +106,12 @@ function NodeView({ model, data }: { model: Model; data: Data }) {
       <div className="legend"><span className="muted">residual, with ±2σ</span></div>
       <div className="chart-res">
         <Chart
-          data={res}
+          data={residualSeries(data, node.id, resExtra)}
           lines={[
             { label: '+2s', color: '#4a5d80', width: 1, dash: [2, 3] },
             { label: '-2s', color: '#4a5d80', width: 1, dash: [2, 3] },
             { label: 'residual', color: '#ffc53d' },
+            ...resExtra.map(extraLine),
           ]}
           markers={markers}
           range={range}

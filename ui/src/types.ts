@@ -116,7 +116,8 @@ export interface DataSource {
   model(): Promise<Model>;
   scenarios(): Promise<Scenario[]>;
   incidents(): Promise<IncidentSummary[]>;
-  incident(id: string): Promise<IncidentDetail>;
+  /** `reveal` adds the hidden ground truth to the report. */
+  incident(id: string, reveal?: boolean): Promise<IncidentDetail>;
   forecast(horizonS: number): Promise<Forecast>;
   runScenario(id: string): Promise<unknown>;
   simControl(action: 'pause' | 'resume' | 'reset', speed?: number): Promise<unknown>;

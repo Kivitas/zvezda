@@ -33,6 +33,10 @@ detectors, FDIR and reports are stand-ins and say nothing about how well the rea
 ## Assumptions about the backend
 
 * `TwinPrediction` with `horizon_s == 0` is the now-cast; other horizons are ignored.
+* `thermal.<node>` is the primary probe (the first non-IR source seen for the node); other sources are
+  stored and plotted as `thermal.<node>@<source>`.
+* The IR array covers fpga, regulator, battery and payload (`config/sim/plant.yaml`; the model API
+  does not say).
 * `seq` is contiguous per `source_id` (used for the gap counter).
 * A jump of more than 30 s backwards in `t_aligned_us` means the simulation was reset.
 * Hazardous telecommands are executed by sending the same arguments plus `args.tc_id`.

@@ -32,6 +32,19 @@ describe('ingest', () => {
     expect(t.mode).toBe('NOMINAL');
   });
 
+  it('keeps an IR source apart from the primary probe', () => {
+    const from = (source_id: string, e: Envelope): Envelope => ({ ...e, source_id });
+    const t = ingest(emptyTelemetry(), [
+      from('sim.ir_array', env('thermal', { node: 'fpga', temp_c: 31 }, 1)),
+      from('sim.probe.fpga', env('thermal', { node: 'fpga', temp_c: 30 }, 1)),
+      from('sim.ir_array', env('thermal', { node: 'fpga', temp_c: 32 }, 1)),
+      env('residual', { channel: 'thermal.fpga@sim.ir_array', value: 2, sigma: 1, whitened: 2 }, 1),
+    ]);
+    expect(t.series.get('thermal.fpga')!.columns()).toEqual([[1], [30]]);
+    expect(t.series.get('thermal.fpga@ir_array')!.columns()).toEqual([[1], [32]]);
+    expect(t.series.has('residual.thermal.fpga@ir_array')).toBe(true);
+  });
+
   it('drops history when sim time jumps back', () => {
     let t = ingest(emptyTelemetry(), [env('thermal', { node: 'mcu', temp_c: 20 }, 500)]);
     t = ingest(t, [env('thermal', { node: 'mcu', temp_c: 21 }, 1)]);

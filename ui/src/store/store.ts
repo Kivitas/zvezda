@@ -5,6 +5,21 @@ import { Ring } from './ring';
 export const HISTORY = 900; // samples at 1 Hz = 15 min
 const MAX_EVENTS = 400;
 const RESET_JUMP_US = 30e6;
+const PRIMARY_STALE_S = 10;
+
+/** IR arrays are backup sensors: they never stand in for a node's primary probe. */
+const isIrSource = (id: string) => /(^|\.)ir(_array)?($|\.)/.test(id);
+/** `sim.ir_array` -> `ir_array`, the suffix used in `thermal.<node>@<source>` channels. */
+export const shortSource = (id: string) => id.replace(/^(sim|hw|fpga)\./, '');
+/** `thermal.battery@ir_array` -> `thermal.battery`. */
+export const baseChannel = (channel: string) => channel.split('@')[0];
+const normChannel = (channel: string) => {
+  const [base, source] = channel.split('@');
+  return source ? `${base}@${shortSource(source)}` : base;
+};
+/** Series keys of the secondary sources of `key` (e.g. `thermal.fpga@ir_array`). */
+export const secondaryKeys = (series: Map<string, unknown>, key: string) =>
+  [...series.keys()].filter((k) => k.startsWith(`${key}@`)).sort();
 
 export type EventItem = Payloads['event'] & { id: number; t_us: number };
 export interface Transition {
@@ -32,8 +47,10 @@ export interface TcLine {
 
 export interface Telemetry {
   tUs: number;
-  /** key: thermal.<node> | twin.<node> | residual.<channel> | power.<group> */
+  /** key: thermal.<node>[@<source>] | twin.<node> | residual.<channel> | power.<group> */
   series: Map<string, Ring>;
+  /** node -> source feeding `thermal.<node>`, and when it last did (s) */
+  primary: Map<string, { source: string; t: number }>;
   events: EventItem[];
   transitions: Transition[];
   mode: Mode | null;
@@ -49,6 +66,7 @@ export function emptyTelemetry(): Telemetry {
   return {
     tUs: 0,
     series: new Map(),
+    primary: new Map(),
     events: [],
     transitions: [],
     mode: null,
@@ -65,6 +83,16 @@ function ring(t: Telemetry, key: string, width: number): Ring {
   let r = t.series.get(key);
   if (!r) t.series.set(key, (r = new Ring(HISTORY, width)));
   return r;
+}
+
+/** `thermal.<node>` for the primary probe, `thermal.<node>@<source>` for any other source. */
+function thermalKey(t: Telemetry, node: string, source: string, s: number): string {
+  const p = t.primary.get(node);
+  if (!isIrSource(source) && (!p || p.source === source || s - p.t > PRIMARY_STALE_S)) {
+    t.primary.set(node, { source, t: s });
+    return `thermal.${node}`;
+  }
+  return `thermal.${node}@${shortSource(source)}`;
 }
 
 /** Fold one batch into the telemetry state (mutates and returns it). */
@@ -93,17 +121,19 @@ export function ingest(state: Telemetry, batch: Envelope[]): Telemetry {
     };
 
     switch (env.type) {
-      case 'thermal':
-        ring(t, `thermal.${env.payload.node}`, 1).push(s, [env.payload.temp_c]);
-        seen(`thermal.${env.payload.node}`);
+      case 'thermal': {
+        const key = thermalKey(t, env.payload.node, env.source_id, s);
+        ring(t, key, 1).push(s, [env.payload.temp_c]);
+        seen(key);
         break;
+      }
       case 'prediction': {
         const p = env.payload;
         if (p.horizon_s === 0) ring(t, `twin.${p.node}`, 3).push(s, [p.temp_c, p.band_lo_c, p.band_hi_c]);
         break;
       }
       case 'residual':
-        ring(t, `residual.${env.payload.channel}`, 2).push(s, [env.payload.value, env.payload.sigma]);
+        ring(t, `residual.${normChannel(env.payload.channel)}`, 2).push(s, [env.payload.value, env.payload.sigma]);
         break;
       case 'power': {
         const p = env.payload;
@@ -118,7 +148,12 @@ export function ingest(state: Telemetry, batch: Envelope[]): Telemetry {
         const p = env.payload;
         t.events.push({ ...p, id: t.nextEventId++, t_us: env.t_aligned_us });
         if (t.events.length > MAX_EVENTS) t.events.splice(0, t.events.length - MAX_EVENTS);
-        if (p.code === 'FDIR_ISOLATE' && !t.isolated.includes(p.channel)) t.isolated = [...t.isolated, p.channel];
+        if (p.code === 'FDIR_ISOLATE') {
+          // one source of several: the supervisor names it only in the message
+          const one = /^(\S+) on \S+ isolated .*other sources still valid/.exec(p.message)?.[1];
+          const c = one ? `${p.channel}@${shortSource(one)}` : p.channel;
+          if (!t.isolated.includes(c)) t.isolated = [...t.isolated, c];
+        }
         break;
       }
       case 'mode': {
@@ -176,8 +211,9 @@ export const useStore = create<UiState>((set) => ({
   setTab: (tab) => set({ tab, focus: null }),
   jumpTo: (link) =>
     set((s) => {
-      const [kind, id] = link.channel.split(/\.(.*)/);
-      const focus = { ...link, rev: (s.focus?.rev ?? 0) + 1 };
+      const channel = baseChannel(link.channel);
+      const [kind, id] = channel.split(/\.(.*)/);
+      const focus = { ...link, channel, rev: (s.focus?.rev ?? 0) + 1 };
       return kind === 'power' ? { focus, tab: 'power' } : { focus, tab: 'node', selected: id };
     }),
 }));

@@ -12,6 +12,7 @@ interface Fault extends FaultRequest {
 }
 
 const NOMINAL_LOADS = () => Object.fromEntries(MOCK_MODEL.load_groups.map((g) => [g.id, g.nominal_w]));
+const IR_NODES = ['fpga', 'regulator', 'battery', 'payload'];
 const VOLTS: Record<string, number> = { bus_5v: 5, bus_3v3: 3.3, heater_1: 7.4, payload: 5 };
 
 function rng(seed: number) {
@@ -143,12 +144,13 @@ export class MockSim implements DataSource {
     const extraHeat: Record<string, number> = {};
     const gScale: Record<string, number> = {};
     for (const f of this.faults) {
-      if (f.fault === 'parasitic_load') extraLoad[f.target] = (extraLoad[f.target] ?? 0) + f.magnitude;
+      // units as in core/zvezda/sim/plant.py
+      if (f.fault === 'parasitic_load' && this.loads[f.target] > 0) extraLoad[f.target] = (extraLoad[f.target] ?? 0) + f.magnitude;
       if (f.fault === 'heatsink_degraded') {
-        gScale[f.target] = 1 / Math.max(1, f.magnitude);
+        gScale[f.target] = f.magnitude > 1 ? 1 / f.magnitude : Math.max(f.magnitude, 1e-3);
         extraHeat[f.target] = (extraHeat[f.target] ?? 0) + 0.25;
       }
-      if (f.fault === 'regulator_efficiency_drop') extraHeat.regulator = (extraHeat.regulator ?? 0) + f.magnitude * 0.15;
+      if (f.fault === 'regulator_efficiency_drop') extraHeat.regulator = (extraHeat.regulator ?? 0) + (f.magnitude >= 1 ? f.magnitude / 100 : f.magnitude) * 20;
       if (f.fault === 'battery_resistance_rise') extraHeat.battery = (extraHeat.battery ?? 0) + f.magnitude * 0.2;
     }
     const actual: Record<string, number> = { ...this.loads };
@@ -167,6 +169,7 @@ export class MockSim implements DataSource {
     for (const g of MOCK_MODEL.load_groups) {
       const power = Math.max(0, actual[g.id] + this.noise(0.02));
       const v = VOLTS[g.id] ?? 5;
+      if (this.faults.some((f) => f.fault === 'sensor_dropout' && f.target === `sim.power.${g.id}`)) continue;
       this.emit('power', 'sim.power', 'SIM', { channel: g.id, voltage_v: v, current_a: power / v, power_w: power });
       const res = power - this.loads[g.id];
       this.emit('residual', 'ground.twin', 'GROUND', { channel: `power.${g.id}`, value: res, sigma: 0.05, whitened: res / 0.05 });
@@ -187,14 +190,22 @@ export class MockSim implements DataSource {
       let dropped = false;
       for (const f of this.faults) {
         if (f.target !== id) continue;
-        if (f.fault === 'probe_drift') meas += f.magnitude * (this.t - f.t0);
-        if (f.fault === 'sensor_noise_burst') meas += this.noise(0.15 * f.magnitude);
+        if (f.fault === 'probe_drift') meas += (f.magnitude * (this.t - f.t0)) / 60;
+        if (f.fault === 'sensor_noise_burst') meas += this.noise(f.magnitude);
         if (f.fault === 'sensor_stuck') meas = this.stuck[id] ??= meas;
         if (f.fault === 'sensor_dropout') dropped = true;
       }
       const twin = this.twin[id];
       const half = 0.8 + 0.015 * Math.abs(twin - 15);
       this.emit('prediction', 'ground.twin', 'GROUND', { node: id, temp_c: twin, band_lo_c: twin - half, band_hi_c: twin + half, horizon_s: 0 });
+      // second, independent source at 0.5 Hz
+      const irDue = Math.floor(this.t / 2) > Math.floor((this.t - dt) / 2);
+      if (irDue && IR_NODES.includes(id) && !this.faults.some((f) => f.fault === 'sensor_dropout' && f.target.endsWith('ir_array'))) {
+        const ir = this.plant[id] + 0.25 + this.noise(0.3);
+        this.emit('thermal', 'sim.ir_array', 'SIM', { node: id, temp_c: ir });
+        const sigma = half / 1.645;
+        this.emit('residual', 'ground.twin', 'GROUND', { channel: `thermal.${id}@ir_array`, value: ir - twin, sigma, whitened: (ir - twin) / sigma });
+      }
       if (dropped) continue;
       // the FPGA board is read back from the bench, the rest is simulated
       const kind: SourceKind = id === 'fpga' ? 'FPGA' : id === 'regulator' ? 'HW' : 'SIM';
@@ -262,10 +273,13 @@ export class MockSim implements DataSource {
   async incidents() {
     return [...this.reports.values()].map((r) => r.summary).reverse();
   }
-  async incident(id: string) {
+  async incident(id: string, reveal = false) {
     const r = this.reports.get(id);
     if (!r) throw new Error(`no incident ${id}`);
-    return r.detail;
+    const { report, markdown } = r.detail;
+    if (!reveal) return { report: { ...report, ground_truth: undefined }, markdown };
+    const truth = `## GROUND TRUTH (SIM/challenge only)\n${report.ground_truth?.text}\n\n`;
+    return { report, markdown: markdown.replace('## STATUS', () => `${truth}## STATUS`) };
   }
   async forecast(horizonS: number) {
     let temps = { ...this.plant };
@@ -281,7 +295,7 @@ export class MockSim implements DataSource {
   async runScenario(id: string) {
     if (id === 'cfs1') {
       this.addFault({ fault: 'parasitic_load', target: 'bus_5v', magnitude: 3.5 });
-      this.addFault({ fault: 'regulator_efficiency_drop', target: 'regulator', magnitude: 100 });
+      this.addFault({ fault: 'regulator_efficiency_drop', target: 'regulator', magnitude: 75 });
     } else if (id === 'sens1') this.addFault({ fault: 'sensor_stuck', target: 'mcu', magnitude: 0 });
     else this.addFault({ fault: 'heatsink_degraded', target: 'fpga', magnitude: 8 });
     return { run_id: `mock-${id}` };

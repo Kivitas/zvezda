@@ -79,6 +79,7 @@ section.panel:not(.modestrip) { display: flex; flex-direction: column; }
 
 .faultlab-tab { height: 196px; overflow: auto; flex: none; }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8px; }
+.form .wide.hint { grid-column: 1 / -1; margin: 0; color: #ffc53d; font: 11px var(--sans); }
 .form label, .simctl label { font-family: var(--sans); color: var(--muted); }
 .form label > select, .form label > input { display: block; color: var(--text); font-family: var(--mono); }
 .wide { grid-column: 1 / -1; }

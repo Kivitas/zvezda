@@ -4,34 +4,55 @@ import { useStore } from '../store/store';
 import type { DataSource, Model } from '../types';
 import { Panel, Tabs } from './Panel';
 
-type TargetKind = 'group' | 'node';
-const FAULTS: Record<string, { target: TargetKind; def: string; magnitude: number; unit: string }> = {
-  parasitic_load: { target: 'group', def: 'bus_5v', magnitude: 1.7, unit: 'W' },
-  heatsink_degraded: { target: 'node', def: 'fpga', magnitude: 6, unit: 'x resistance' },
-  probe_drift: { target: 'node', def: 'mcu', magnitude: 0.03, unit: '°C/s' },
-  sensor_stuck: { target: 'node', def: 'mcu', magnitude: 0, unit: '' },
-  sensor_noise_burst: { target: 'node', def: 'radio', magnitude: 10, unit: 'x sigma' },
-  sensor_dropout: { target: 'node', def: 'regulator', magnitude: 20, unit: '' },
-  battery_resistance_rise: { target: 'node', def: 'battery', magnitude: 4, unit: 'x' },
-  regulator_efficiency_drop: { target: 'node', def: 'regulator', magnitude: 6, unit: '' },
+/** What a fault's `target` names (core/zvezda/sim/plant.py). */
+type TargetKind = 'group' | 'node' | 'source' | 'battery' | 'regulator';
+interface FaultSpec {
+  target: TargetKind;
+  def: string;
+  /** null: the plant ignores the magnitude */
+  magnitude: number | null;
+  unit: string;
+  sensor?: boolean;
+}
+const FAULTS: Record<string, FaultSpec> = {
+  parasitic_load: { target: 'group', def: 'bus_5v', magnitude: 0.4, unit: 'W extra' },
+  heatsink_degraded: { target: 'node', def: 'fpga', magnitude: 6, unit: '× resistance; ≤1: conductance factor' },
+  probe_drift: { target: 'node', def: 'payload', magnitude: 0.5, unit: '°C/min', sensor: true },
+  sensor_stuck: { target: 'node', def: 'fpga', magnitude: null, unit: '', sensor: true },
+  sensor_noise_burst: { target: 'node', def: 'fpga', magnitude: 3, unit: 'σ, °C', sensor: true },
+  sensor_dropout: { target: 'source', def: 'regulator', magnitude: null, unit: '', sensor: true },
+  battery_resistance_rise: { target: 'battery', def: 'battery', magnitude: 4, unit: '× internal resistance' },
+  regulator_efficiency_drop: { target: 'regulator', def: 'regulator', magnitude: 10, unit: '≥1: % points; <1: fraction' },
 };
+/** Nodes the IR array also sees (config/sim/plant.yaml); /api/model does not say. */
+const IR_NODES = ['fpga', 'regulator', 'battery', 'payload'];
+
+function targetsFor(kind: TargetKind, model: Model): string[] {
+  const groups = model.load_groups.map((g) => g.id);
+  const nodes = model.nodes.map((n) => n.id);
+  if (kind === 'group') return groups;
+  if (kind === 'node') return nodes;
+  if (kind === 'source') return [...nodes, 'ir_array', ...groups.map((g) => `sim.power.${g}`)];
+  return [kind];
+}
 
 type Act = (label: string, p: () => Promise<unknown>) => void;
 
 function Inject({ source, model, act }: { source: DataSource; model: Model; act: Act }) {
   const [fault, setFault] = useState('parasitic_load');
   const [target, setTarget] = useState('bus_5v');
-  const [magnitude, setMagnitude] = useState('1.7');
+  const [magnitude, setMagnitude] = useState('0.4');
   const [duration, setDuration] = useState('');
   const spec = FAULTS[fault];
-  const targets = spec.target === 'group' ? model.load_groups.map((g) => g.id) : model.nodes.map((n) => n.id);
+  const targets = targetsFor(spec.target, model);
+  const noBackup = spec.sensor && model.nodes.some((n) => n.id === target) && !IR_NODES.includes(target);
   return (
     <form
       className="form"
       onSubmit={(e) => {
         e.preventDefault();
         act(`Injected ${fault} on ${target}`, () =>
-          source.injectFault({ fault, target, magnitude: Number(magnitude), duration_s: duration ? Number(duration) : undefined }));
+          source.injectFault({ fault, target, magnitude: spec.magnitude === null ? 0 : Number(magnitude), duration_s: duration ? Number(duration) : undefined }));
       }}
     >
       <label className="wide">Fault
@@ -41,7 +62,7 @@ function Inject({ source, model, act }: { source: DataSource; model: Model; act:
             const f = FAULTS[e.target.value];
             setFault(e.target.value);
             setTarget(f.def);
-            setMagnitude(String(f.magnitude));
+            setMagnitude(String(f.magnitude ?? ''));
           }}
         >
           {Object.keys(FAULTS).map((f) => <option key={f}>{f}</option>)}
@@ -53,11 +74,15 @@ function Inject({ source, model, act }: { source: DataSource; model: Model; act:
         </select>
       </label>
       <label>Magnitude {spec.unit && <span className="muted">({spec.unit})</span>}
-        <input type="number" step="any" required value={magnitude} onChange={(e) => setMagnitude(e.target.value)} />
+        {spec.magnitude === null
+          ? <input disabled value="not used" />
+          : <input type="number" step="any" min={fault === 'probe_drift' ? undefined : 0} required value={magnitude}
+              onChange={(e) => setMagnitude(e.target.value)} />}
       </label>
       <label>Duration (s)
         <input type="number" min="1" placeholder="until reset" value={duration} onChange={(e) => setDuration(e.target.value)} />
       </label>
+      {noBackup && <p className="muted wide hint">no backup sensor: onboard FDIR will shed its loads</p>}
       <button className="btn wide" type="submit">Inject fault</button>
     </form>
   );

@@ -20,7 +20,7 @@ export const httpSource: DataSource = {
   model: () => req('/api/model'),
   scenarios: () => req('/api/scenarios'),
   incidents: () => req('/api/incidents'),
-  incident: (id) => req(`/api/incidents/${encodeURIComponent(id)}`),
+  incident: (id, reveal) => req(`/api/incidents/${encodeURIComponent(id)}${reveal ? '?reveal=1' : ''}`),
   forecast: (h) => req(`/api/forecast?horizon_s=${h}`),
   runScenario: (id) => req(`/api/scenarios/${encodeURIComponent(id)}/run`, {}),
   simControl: (action, speed) => req('/api/sim/control', { action, speed }),

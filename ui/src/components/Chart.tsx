@@ -7,6 +7,7 @@ export interface Line {
   color: string;
   dash?: number[];
   width?: number;
+  spanGaps?: boolean;
 }
 export interface Marker {
   t: number;
@@ -57,7 +58,7 @@ export function Chart({ data, lines, band, bandColor, markers = [], range }: Pro
         ],
         series: [
           {},
-          ...lines.map((l) => ({ label: l.label, stroke: l.color, width: l.width ?? 1.4, dash: l.dash, points: { show: false } })),
+          ...lines.map((l) => ({ label: l.label, stroke: l.color, width: l.width ?? 1.4, dash: l.dash, spanGaps: l.spanGaps, points: { show: false } })),
         ],
         bands: band ? [{ series: band, fill: bandColor }] : [],
         hooks: {

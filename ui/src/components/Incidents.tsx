@@ -31,7 +31,7 @@ export function IncidentsPanel({ source }: { source: DataSource }) {
 }
 
 function Modal({ source, id, rev, onClose }: { source: DataSource; id: string; rev: number; onClose(): void }) {
-  const [detail, setDetail] = useState<IncidentDetail | null>(null);
+  const [detail, setDetail] = useState<(IncidentDetail & { revealed: boolean }) | null>(null);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'report' | 'markdown'>('report');
   const [reveal, setReveal] = useState(false);
@@ -41,14 +41,14 @@ function Modal({ source, id, rev, onClose }: { source: DataSource; id: string; r
   useEffect(() => ref.current?.showModal(), []);
   useEffect(() => {
     let live = true;
-    source.incident(id).then(
-      (d) => live && setDetail(d),
+    source.incident(id, reveal).then(
+      (d) => live && (setDetail({ ...d, revealed: reveal }), setError('')),
       (e: Error) => live && setError(e.message),
     );
     return () => {
       live = false;
     };
-  }, [source, id, rev]);
+  }, [source, id, rev, reveal]);
 
   const jump = (link: Link) => {
     jumpTo(link);
@@ -105,9 +105,10 @@ function Modal({ source, id, rev, onClose }: { source: DataSource; id: string; r
             ))}
           </ol>
           <h4>Ground truth</h4>
-          {!r.ground_truth ? <p className="muted">Not available for this incident.</p>
-            : reveal ? <p className="truth">{r.ground_truth.text}</p>
-            : <button className="btn" onClick={() => setReveal(true)}>Reveal</button>}
+          {!reveal ? <button className="btn" onClick={() => setReveal(true)}>Reveal</button>
+            : !detail.revealed ? <p className="muted">{error ? 'Could not load it.' : 'Loading.'}</p>
+            : r.ground_truth ? <p className="truth">{r.ground_truth.text}</p>
+            : <p className="muted">No injected fault recorded for this incident.</p>}
           <h4>Status</h4>
           <p className="verdict">{r.status}</p>
         </div>
