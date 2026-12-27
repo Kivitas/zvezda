@@ -1,0 +1,133 @@
+// ZVEZDA wire format. Mirrors core/zvezda/messages.py.
+//
+// Field-number rules (old recordings and packets must still decode):
+//  * NEVER reuse or renumber a field number or enum value, even after deleting a field.
+//  * When a field is removed, add `reserved <number>;` and `reserved "<name>";`.
+//  * Never change a field's type or move it into / out of a oneof.
+//  * New fields take the next unused number; readers must tolerate their absence.
+//  * The oneof member names equal the payload TYPE strings in messages.py.
+//
+// Regenerate the Python module with core/zvezda/ccsds/gen_proto.sh.
+syntax = "proto3";
+
+package zvezda.v1;
+
+import "google/protobuf/struct.proto";
+
+enum SourceKind {
+  SOURCE_KIND_UNSPECIFIED = 0;
+  SOURCE_KIND_SIM = 1;
+  SOURCE_KIND_HW = 2;
+  SOURCE_KIND_FPGA = 3;
+  SOURCE_KIND_GROUND = 4;
+}
+
+enum Severity {
+  SEVERITY_UNSPECIFIED = 0;
+  SEVERITY_INFO = 1;
+  SEVERITY_LOW = 2;
+  SEVERITY_MEDIUM = 3;
+  SEVERITY_HIGH = 4;
+  SEVERITY_CRITICAL = 5;
+}
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_BOOT = 1;
+  MODE_NOMINAL = 2;
+  MODE_DEGRADED = 3;
+  MODE_SAFE = 4;
+  MODE_SURVIVAL = 5;
+}
+
+message ThermalReading {
+  string node = 1;
+  double temp_c = 2;
+}
+
+message PowerReading {
+  string channel = 1;
+  double voltage_v = 2;
+  double current_a = 3;
+  double power_w = 4;
+}
+
+message LoadCommand {
+  string group = 1;
+  double power_w = 2;
+}
+
+message TwinPrediction {
+  string node = 1;
+  double temp_c = 2;
+  double band_lo_c = 3;
+  double band_hi_c = 4;
+  double horizon_s = 5;
+}
+
+message Residual {
+  string channel = 1;
+  double value = 2;
+  double sigma = 3;
+  double whitened = 4;
+}
+
+message Event {
+  string code = 1;
+  Severity severity = 2;
+  string subsystem = 3;
+  string channel = 4;
+  string message = 5;
+  string level = 6;
+  google.protobuf.Struct data = 7;
+  // Struct stores every number as a double. Integers in `data` are repeated here,
+  // keyed by JSON pointer, so that int/float types and large values survive.
+  map<string, sint64> data_ints = 8;
+}
+
+message ModeChange {
+  Mode from_mode = 1;
+  Mode to_mode = 2;
+  string reason = 3;
+}
+
+message Housekeeping {
+  map<string, double> params = 1;
+}
+
+message TcReport {
+  int64 tc_id = 1;
+  string stage = 2;
+  string detail = 3;
+}
+
+message IncidentNotice {
+  string incident_id = 1;
+  string title = 2;
+  Severity severity = 3;
+}
+
+message Envelope {
+  uint32 schema_version = 1;
+  string source_id = 2;
+  SourceKind kind = 3;
+  bool replayed = 4;
+  uint32 seq = 5;
+  uint64 t_sample_device_us = 6;
+  uint64 t_host_rx_us = 7;
+  uint64 t_aligned_us = 8;
+  uint32 sync_uncertainty_us = 9;
+
+  oneof payload {
+    ThermalReading thermal = 10;
+    PowerReading power = 11;
+    LoadCommand load_cmd = 12;
+    TwinPrediction prediction = 13;
+    Residual residual = 14;
+    Event event = 15;
+    ModeChange mode = 16;
+    Housekeeping housekeeping = 17;
+    TcReport tc_report = 18;
+    IncidentNotice incident = 19;
+  }
+}
