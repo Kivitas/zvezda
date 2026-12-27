@@ -7,6 +7,9 @@ at once. Environment variables:
 * ``ZVEZDA_SHORT_WARMUP``  ``1`` = 5 min detector warm-up (SHORT_WARMUP_PRESET) instead of 30 min
 * ``ZVEZDA_RECORD``        ``0`` = do not record runs (default: ``recordings/tmp/<run_id>.mcap``)
 * ``ZVEZDA_SPEED``         initial speed (default 1)
+* ``ZVEZDA_SOURCE``        ``sim`` (default) | ``virtual`` | ``hw`` -- hardware-in-the-loop, see docs/hil.md
+                           and :mod:`zvezda.hw.runner` for the MQTT variables. HIL always starts and
+                           uses the short detector warm-up unless ``ZVEZDA_SHORT_WARMUP=0``.
 """
 from __future__ import annotations
 
@@ -23,7 +26,7 @@ from pydantic import BaseModel, Field
 from zvezda.anomaly import SHORT_WARMUP_PRESET
 from zvezda.messages import TcReport
 from zvezda.sim.plant import FAULT_NAMES, REPO_ROOT, SPACECRAFT_YAML
-from zvezda.sim.runner import SimRunner
+from zvezda.sim.runner import make_runner
 from zvezda.twin import PowerModel, ThermalNetwork
 
 
@@ -64,21 +67,29 @@ def _tc_result(tc_id: int, envs: list[Any]) -> dict[str, Any]:
 
 def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str, Any] | None = None,
                preroll_s: float | None = None, record: bool = True, speed: float = 1.0,
-               run_background: bool = True) -> FastAPI:
-    """Build the FastAPI app around a fresh :class:`SimRunner`.
+               run_background: bool = True, source: str = "sim", hil: Any | None = None) -> FastAPI:
+    """Build the FastAPI app around a fresh runner for ``source``.
 
     ``run_background=False`` leaves stepping to the caller (``app.state.runner.advance``), for tests.
+    ``hil`` is a :class:`~zvezda.hw.runner.HilConfig` (default: from the environment).
     """
-    runner = SimRunner(record_dir=REPO_ROOT / "recordings" / "tmp" if record else None,
-                       anomaly_preset=anomaly_preset, preroll_s=preroll_s)
-    runner.speed = speed
-    net = ThermalNetwork.from_yaml(SPACECRAFT_YAML)
-    power = PowerModel.from_yaml(SPACECRAFT_YAML)
+    live = source != "sim"
+    runner = make_runner(source, speed=speed, record_dir=REPO_ROOT / "recordings" / "tmp" if record else None,
+                         anomaly_preset=anomaly_preset, preroll_s=preroll_s, hil=hil)
+    config = SPACECRAFT_YAML
+    if live:
+        from zvezda.hw.ground import LAB_YAML as config
+        from zvezda.virtual_rig.model import RIG_FAULTS
+    fault_names = (*FAULT_NAMES, *RIG_FAULTS, "arm_switch") if live else FAULT_NAMES
+    net = ThermalNetwork.from_yaml(config)
+    power = PowerModel.from_yaml(config)
     model = net.model_dict(power)
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if autostart:
+        if live:
+            runner.start()
+        elif autostart:
             runner.start(autostart)
         if run_background:
             runner.start_background()
@@ -110,6 +121,8 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
     @app.post("/api/scenarios/{scenario_id}/run")
     def run_scenario(scenario_id: str, body: RunBody | None = None) -> dict[str, Any]:
         body = body or RunBody()
+        if live:
+            raise HTTPException(409, f"scenarios are SIM only (source is {source!r})")
         try:
             run_id = runner.start(scenario_id, seed=body.seed, speed=body.speed)
         except KeyError as exc:
@@ -137,8 +150,10 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
     @app.post("/api/faults")
     def inject_fault(body: FaultBody) -> dict[str, Any]:
         need_run()
-        if body.fault not in FAULT_NAMES:
-            raise HTTPException(400, f"unknown fault {body.fault!r}; one of {list(FAULT_NAMES)}")
+        if source == "hw":
+            raise HTTPException(409, "real hardware has no software fault injection")
+        if body.fault not in fault_names:
+            raise HTTPException(400, f"unknown fault {body.fault!r}; one of {list(fault_names)}")
         tc_id, envs = runner.inject_fault(body.fault, body.target, body.magnitude, body.duration_s)
         res = _tc_result(tc_id, envs)
         if res["stage"] in ("REJECTED", "FAILED"):
@@ -194,8 +209,12 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
 
 def _env_app() -> FastAPI:
     auto = os.environ.get("ZVEZDA_AUTOSTART", "nominal") or None
-    short = os.environ.get("ZVEZDA_SHORT_WARMUP", "0") == "1"
-    return create_app(autostart=auto, anomaly_preset=SHORT_WARMUP_PRESET if short else None,
+    source = os.environ.get("ZVEZDA_SOURCE", "sim") or "sim"
+    short = os.environ.get("ZVEZDA_SHORT_WARMUP", "0" if source == "sim" else "1") == "1"
+    preset = SHORT_WARMUP_PRESET if short else None
+    if source != "sim" and not short:
+        preset = {"warmup": 1800}          # 30 min; make_runner would read None as "HIL default"
+    return create_app(source=source, autostart=auto, anomaly_preset=preset,
                       record=os.environ.get("ZVEZDA_RECORD", "1") != "0",
                       speed=float(os.environ.get("ZVEZDA_SPEED", "1")))
 

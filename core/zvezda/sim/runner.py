@@ -51,6 +51,8 @@ class SimRunner:
         history_s: telemetry kept for clients that connect later (sent on connect).
     """
 
+    source = "sim"
+
     def __init__(self, record_dir: str | Path | None = REPO_ROOT / "recordings" / "tmp",
                  anomaly_preset: Mapping[str, Any] | None = None, preroll_s: float | None = None,
                  stream_preroll_s: float = 300.0, history_s: float = 300.0) -> None:
@@ -124,7 +126,7 @@ class SimRunner:
     def status(self) -> dict[str, Any]:
         p = self.pipeline
         return {
-            "ok": True, "mode": p.mode.value if p else "BOOT", "t_us": p.t_us if p else 0,
+            "ok": True, "source": self.source, "mode": p.mode.value if p else "BOOT", "t_us": p.t_us if p else 0,
             "running": bool(p is not None and not p.finished and not self.paused),
             "paused": self.paused, "speed": self.speed, "run_id": self.run_id,
             "scenario": self.scenario.id if self.scenario else "", "preroll": bool(p and p.in_preroll),
@@ -247,6 +249,24 @@ class SimRunner:
             self._task = None
         if self.pipeline is not None and not self.pipeline.finished:
             self.pipeline.finish()
+
+
+def make_runner(source: str = "sim", *, speed: float = 1.0, **kwargs: Any) -> SimRunner:
+    """Runner for ``ZVEZDA_SOURCE``: ``sim`` (default), or ``virtual`` / ``hw`` (see :mod:`zvezda.hw.runner`).
+
+    ``preroll_s`` is SIM only; ``hil`` (a :class:`~zvezda.hw.runner.HilConfig`) is HIL only.
+    """
+    hil = kwargs.pop("hil", None)
+    if source == "sim":
+        runner = SimRunner(**kwargs)
+        runner.speed = speed
+        return runner
+    from zvezda.hw.runner import HilConfig, HilRunner  # lazy: SIM needs no MQTT
+
+    kwargs.pop("preroll_s", None)
+    if kwargs.get("anomaly_preset") is None:
+        kwargs.pop("anomaly_preset", None)     # HIL default: short warm-up
+    return HilRunner(source, hil or HilConfig.from_env(), speed=speed, **kwargs)
 
 
 def clamp_speed(speed: float) -> float:

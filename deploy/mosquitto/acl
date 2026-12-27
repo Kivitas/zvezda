@@ -1,18 +1,15 @@
-# Mosquitto ACL template (plan section 5.5).
-#
-# Rules:
-#   * Each node logs in with a username equal to its node name, e.g. "esp32_thermal".
-#   * A node may publish only under zvezda/<its own name>/# and may read only its own command topic.
-#   * The TC service ("tc") is the only user that publishes under zvezda/cmd/#.
-#
-# Note: a "pattern" line applies to every user, including tc. It lets tc publish under
-# zvezda/tc/# as well, which is acceptable for this rig.
+# Mosquitto ACL (plan §5.5, CONTRACTS.md "Stage 2").
+# One user per node (username = node id, e.g. node1) and one "ground" user.
+# A node may publish only its own telemetry topics and read only its own TC topic.
 
-# Node rules (applies to all users via %u = username).
-pattern write zvezda/%u/#
-pattern read zvezda/cmd/%u/#
+pattern write zvezda/%u/tm
+pattern write zvezda/%u/sync
+pattern write zvezda/%u/tc_ack
+pattern read  zvezda/%u/tc
 
-# TC service: publishes commands; reads all telemetry for the ground segment.
-user tc
-topic write zvezda/cmd/#
-topic read zvezda/#
+# Ground segment: reads all node telemetry, is the only publisher of telecommands.
+user ground
+topic read  zvezda/+/tm
+topic read  zvezda/+/sync
+topic read  zvezda/+/tc_ack
+topic write zvezda/+/tc
