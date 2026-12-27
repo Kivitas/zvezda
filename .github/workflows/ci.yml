@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python (core, tools)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: core/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e core ruff pytest
+
+      - name: Lint
+        run: ruff check --config core/pyproject.toml core tools
+
+      - name: Test
+        working-directory: core
+        run: python -m pytest
+
+      - name: Traceability matrix
+        run: |
+          python tools/traceability.py
+          # Fail if the generated matrix is out of date with requirements/ or core/tests/.
+          git diff --exit-code docs/traceability.md
+
+  ui:
+    name: UI (build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build
+        run: |
+          if [ ! -f ui/package.json ]; then
+            echo "ui/package.json not present yet; skipping UI build."
+            exit 0
+          fi
+          cd ui
+          npm ci
+          npm run build

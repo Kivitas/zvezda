@@ -1,0 +1,7 @@
+ZVEZDA hardware designs (KiCad, mechanical CAD, BOM, firmware-independent
+hardware files under hardware/ and fpga/boards/) are licensed under the
+CERN Open Hardware Licence Version 2 - Strongly Reciprocal (CERN-OHL-S-2.0).
+
+Full licence text: https://ohwr.org/cern_ohl_s_v2.txt
+
+Software in this repository is licensed under Apache-2.0 (see LICENSE).

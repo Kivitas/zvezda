@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+build/
+dist/
+
+# Node / UI
+node_modules/
+ui/dist/
+npm-debug.log*
+
+# Scratch recordings and temp output. Curated sample runs in recordings/ stay trackable.
+recordings/tmp/*.mcap
+tmp/
+
+# Local secrets: MQTT password file must never be committed
+deploy/mosquitto/passwd
+deploy/mosquitto/*.passwd
+.env
+.env.*
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store

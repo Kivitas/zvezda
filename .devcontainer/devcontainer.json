@@ -1,0 +1,24 @@
+{
+  "name": "ZVEZDA",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/python:1": {
+      "version": "3.12"
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    }
+  },
+  "postCreateCommand": "pip install -e core ruff pytest && if [ -f ui/package-lock.json ]; then cd ui && npm ci; fi",
+  "forwardPorts": [8000, 5173, 1883],
+  "portsAttributes": {
+    "8000": { "label": "ZVEZDA core API" },
+    "5173": { "label": "ZVEZDA Mission Control (UI)" },
+    "1883": { "label": "MQTT broker (localhost only)" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["charliermarsh.ruff", "ms-python.python", "dbaeumer.vscode-eslint"]
+    }
+  }
+}

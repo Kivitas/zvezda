@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
-from typing import Any, Union
+from typing import Any
 
 SCHEMA_VERSION = 1
 
@@ -133,10 +133,10 @@ class IncidentNotice:
     TYPE = "incident"
 
 
-Payload = Union[
-    ThermalReading, PowerReading, LoadCommand, TwinPrediction, Residual,
-    Event, ModeChange, Housekeeping, TcReport, IncidentNotice,
-]
+Payload = (
+    ThermalReading | PowerReading | LoadCommand | TwinPrediction | Residual
+    | Event | ModeChange | Housekeeping | TcReport | IncidentNotice
+)
 
 PAYLOAD_TYPES: dict[str, type] = {
     cls.TYPE: cls for cls in (
@@ -185,12 +185,10 @@ class Envelope:
         }
 
     @staticmethod
-    def from_dict(d: dict[str, Any]) -> "Envelope":
+    def from_dict(d: dict[str, Any]) -> Envelope:
         cls = PAYLOAD_TYPES[d["type"]]
         p = dict(d["payload"])
-        if cls is Event:
-            p["severity"] = Severity(p["severity"])
-        elif cls is IncidentNotice:
+        if cls is Event or cls is IncidentNotice:
             p["severity"] = Severity(p["severity"])
         elif cls is ModeChange:
             p["from_mode"] = Mode(p["from_mode"])

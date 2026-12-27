@@ -1,0 +1,42 @@
+# ZVEZDA local stack: broker, core API and UI dev server.
+# Usage: docker compose up --build
+# Requires deploy/mosquitto/passwd (see deploy/mosquitto/README.md) before the broker starts with
+# allow_anonymous false.
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    # The broker listener is 127.0.0.1 inside the container (mosquitto.conf). Host networking
+    # makes that loopback address the host's own, so nodes on the host can reach it.
+    # This works on Linux Docker. Docker Desktop (macOS, Windows) does not support host networking;
+    # there, change the listener to 0.0.0.0 in a copy of mosquitto.conf and publish the port on 127.0.0.1.
+    network_mode: host
+    volumes:
+      - ./deploy/mosquitto:/mosquitto/config:ro
+    restart: unless-stopped
+
+  core:
+    image: python:3.12-slim
+    working_dir: /app/core
+    command: sh -c "pip install -e . && uvicorn zvezda.api.app:app --host 0.0.0.0 --port 8000"
+    volumes:
+      - ./:/app
+    ports:
+      - "8000:8000"
+    # The core does not reach the broker yet. When it does, it must use the host address
+    # (host.docker.internal or the Docker bridge gateway), because mosquitto uses host networking.
+
+  ui:
+    image: node:22
+    working_dir: /app/ui
+    command: sh -c "npm ci && npm run dev -- --host"
+    volumes:
+      - ./:/app
+      - ui_node_modules:/app/ui/node_modules
+    ports:
+      - "5173:5173"
+    depends_on:
+      - core
+
+volumes:
+  ui_node_modules:

@@ -1,0 +1,52 @@
+# ZVEZDA system requirements (starting set from docs/plan.md section 2).
+# Fields: id, text, method (T=test, A=analysis, I=inspection, D=demo), tests (test names; empty until linked).
+# tools/traceability.py also links any test in core/tests whose name or docstring contains the ID.
+requirements:
+  - id: ZV-SYS-001
+    text: All features run in SIM mode with no hardware, started with one command
+    method: D
+    tests: []
+  - id: ZV-SYS-002
+    text: SIM, HW and replay sources produce identical message formats
+    method: T
+    tests: []
+  - id: ZV-SYS-003
+    text: A run replayed from recording gives bit-identical anomaly events and reports
+    method: T
+    tests: []
+  - id: ZV-TH-001
+    text: In lab mode, the thermal twin tracks calibrated HW nodes within +/-1.5 C (steady state)
+    method: T
+    tests: []
+  - id: ZV-TH-002
+    text: Temperature predictions include a 90 % uncertainty band
+    method: I/T
+    tests: []
+  - id: ZV-FDIR-001
+    text: The onboard supervisor cuts heater power within 1 s of a limit breach, with the host disconnected
+    method: T
+    tests: []
+  - id: ZV-FDIR-002
+    text: Loss of host telemetry for more than 5 s puts the rig into SAFE mode
+    method: T
+    tests: []
+  - id: ZV-FDIR-003
+    text: A single injected register bit flip in a TMR-protected path does not change outputs
+    method: T (+formal)
+    tests: []
+  - id: ZV-DET-001
+    text: Detection meets the delay and false-alarm targets in plan section 13
+    method: T/A
+    tests: []
+  - id: ZV-AUT-001
+    text: Autopsy reports cite telemetry, config hash and git SHA for every claim
+    method: I
+    tests: []
+  - id: ZV-CMD-001
+    text: Hazardous telecommands need arm and execute in two steps, and are checked against interlocks
+    method: T
+    tests: []
+  - id: ZV-SEC-001
+    text: The MQTT broker rejects anonymous clients; each node has its own credentials and topic ACL
+    method: T
+    tests: []
