@@ -25,7 +25,7 @@ from .plausibility import (
     StuckCheck,
 )
 from .stage import DEFAULT_RESIDUAL_CONFIG, SHORT_WARMUP_PRESET, AnomalyStage, ResidualChannelConfig
-from .whitening import Whitener
+from .whitening import PeriodicBaseline, Whitener
 
 __all__ = [
     "DEFAULT_GRAPH_EDGES",
@@ -39,6 +39,7 @@ __all__ = [
     "Ewma",
     "FarResult",
     "IncidentCorrelator",
+    "PeriodicBaseline",
     "PlausAlarm",
     "PlausibilityConfig",
     "RangeCheck",

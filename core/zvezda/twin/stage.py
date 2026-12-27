@@ -2,9 +2,16 @@
 
 Inputs (all other envelope types are ignored):
 
-* ``LoadCommand``   -- updates the commanded load of a group. The twin only knows
-  commanded loads; hidden faults (parasitic loads) are deliberately invisible to it.
-* ``ThermalReading`` -- produces a ``Residual`` on channel ``thermal.<node>``.
+* ``LoadCommand``   -- updates the commanded load of a group, but only from the sources in
+  ``load_sources`` (default ``onboard.supervisor``: the supervisor is the only authority over
+  loads and echoes what it actually applied; requests it blocked or clamped never reach the
+  plant, so the twin must not apply them either). ``load_sources=None`` accepts every source.
+  The twin only knows commanded loads; hidden faults (parasitic loads) are deliberately
+  invisible to it.
+* ``ThermalReading`` -- produces a ``Residual`` on channel ``thermal.<node>`` for the node's
+  primary probe (``primary_source``, default ``sim.probe.<node>``) and on
+  ``thermal.<node>@<short_source>`` for any other source (e.g. ``thermal.battery@ir_array``),
+  see :mod:`zvezda.twin.channels`. Only the primary probe initialises / nudges the state.
 * ``PowerReading``  -- produces a ``Residual`` on channel ``power.<channel>`` =
   measured ``power_w`` minus the commanded power for that load group.
 
@@ -18,7 +25,9 @@ Uncertainty: the nominal model runs together with a seeded parameter ensemble (s
 ``Uncertainty`` in network.py). ``sigma_model = sqrt(std_ensemble^2 + floor^2)``; the
 prediction band is ``nominal +- 1.645 * sigma_model``; residual ``sigma =
 sqrt(sigma_model^2 + sensor_sigma^2)`` and ``whitened = value / sigma`` (proper AR(1)
-whitening is the anomaly engine's job).
+whitening is the anomaly engine's job; it works on ``value``, because ``sigma`` follows the
+ensemble spread, which changes over an orbit and is no estimate of the actual residual scatter).
+``source_sigma_c`` gives the sensor sigma of secondary sources by short source name.
 
 Assimilation (design choice): the twin is **open loop**. The only use of measurements
 is a one-time *initial alignment*: the first reading of each node seen within
@@ -34,7 +43,7 @@ grows with the node's step response and is never absorbed.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +60,7 @@ from ..messages import (
     ThermalReading,
     TwinPrediction,
 )
+from .channels import PRIMARY_SOURCE_FMT, is_primary, short_source, thermal_channel
 from .environment import K0, Environment
 from .network import ThermalNetwork, summarize_ensemble
 from .power import PowerModel
@@ -82,6 +92,9 @@ class TwinStage(Stage):
         source_id: str = "ground.twin",
         max_fine_gap_s: float = 60.0,
         coarse_step_s: float = 5.0,
+        load_sources: Iterable[str] | None = ("onboard.supervisor",),
+        primary_source: str | None = PRIMARY_SOURCE_FMT,
+        source_sigma_c: Mapping[str, float] | None = None,
     ) -> None:
         self.net = net
         self.power = power
@@ -105,6 +118,9 @@ class TwinStage(Stage):
         self.source_id = source_id
         self.max_fine_gap_us = int(max_fine_gap_s * 1e6)
         self.coarse_step_us = max(self.step_us, int(coarse_step_s * 1e6))
+        self.load_sources = None if load_sources is None else frozenset(str(x) for x in load_sources)
+        self.primary_source = primary_source
+        self.source_sigma_c = {str(k): float(v) for k, v in (source_sigma_c or {}).items()}
         self.reset()
 
     @classmethod
@@ -229,22 +245,23 @@ class TwinStage(Stage):
         out = self._advance_to(int(env.t_aligned_us))
         t = int(env.t_aligned_us)
         if isinstance(p, LoadCommand):
-            if p.group in self.power.groups:
+            if p.group in self.power.groups and (self.load_sources is None or env.source_id in self.load_sources):
                 self.loads[p.group] = float(p.power_w)
                 self._P = self._power_vec()
         elif isinstance(p, ThermalReading):
-            out.extend(self._thermal_residual(t, p))
+            out.extend(self._thermal_residual(t, p, env.source_id))
         else:
             out.extend(self._power_residual(t, p))
         return out
 
-    def _thermal_residual(self, t_us: int, p: ThermalReading) -> list[Envelope]:
+    def _thermal_residual(self, t_us: int, p: ThermalReading, source_id: str = "") -> list[Envelope]:
         try:
             i = self.net.index(p.node)
         except KeyError:
             return []
         meas_k = float(p.temp_c) + K0
-        if (self.init_from_measurement and p.node not in self._seen and self._t_start_us is not None
+        primary = is_primary(p.node, source_id, self.primary_source)
+        if (primary and self.init_from_measurement and p.node not in self._seen and self._t_start_us is not None
                 and t_us - self._t_start_us <= self.init_window_us):
             self._X[:, i] = meas_k
             self._init_vals[p.node] = meas_k
@@ -252,17 +269,21 @@ class TwinStage(Stage):
             unseen = [j for j, nid in enumerate(self.net.node_ids) if nid not in self._init_vals]
             if unseen:
                 self._X[:, unseen] = float(np.mean(list(self._init_vals.values())))
-        self._seen.add(p.node)
         value = meas_k - float(self._X[0, i])
         sig_m = float(self._sigma_model[i])
-        sigma = float(np.hypot(sig_m, self.sensor_sigma_c))
-        res = Residual(channel=f"thermal.{p.node}", value=value, sigma=sigma, whitened=value / sigma)
-        if self.assim_gain_per_s > 0.0:
-            last = self._last_meas_us.get(p.node)
-            if last is not None:
-                a = min(1.0, self.assim_gain_per_s * (t_us - last) / 1e6)
-                self._X[:, i] += a * (meas_k - self._X[0, i])
-        self._last_meas_us[p.node] = t_us
+        sensor = self.sensor_sigma_c if primary else self.source_sigma_c.get(short_source(source_id),
+                                                                            self.sensor_sigma_c)
+        sigma = float(np.hypot(sig_m, sensor))
+        res = Residual(channel=thermal_channel(p.node, source_id, self.primary_source), value=value, sigma=sigma,
+                       whitened=value / sigma)
+        if primary:
+            self._seen.add(p.node)
+            if self.assim_gain_per_s > 0.0:
+                last = self._last_meas_us.get(p.node)
+                if last is not None:
+                    a = min(1.0, self.assim_gain_per_s * (t_us - last) / 1e6)
+                    self._X[:, i] += a * (meas_k - self._X[0, i])
+            self._last_meas_us[p.node] = t_us
         return [self._env(t_us, res)]
 
     def _power_residual(self, t_us: int, p: PowerReading) -> list[Envelope]:

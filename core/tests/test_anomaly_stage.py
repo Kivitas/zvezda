@@ -3,7 +3,7 @@ import pytest
 from test_anomaly_helpers import DT_US, ar1, merge, power_env, residual_envs, thermal_env
 
 from zvezda.anomaly import AnomalyStage, IncidentCorrelator, ResidualChannelConfig, cusum_arl1, design_cusum
-from zvezda.messages import Envelope, Event, SourceKind
+from zvezda.messages import Envelope, Event, Residual, SourceKind
 
 REQUIRED = {"stat", "threshold", "direction", "first_t_us"}
 
@@ -125,7 +125,7 @@ def _readings_with_faults():
             temp = 200.0  # out of range and rate spike
         if i in (500, 501, 502):
             continue  # three lost packets
-        envs.append(thermal_env("regulator", temp, i + 1, t))
+        envs.append(thermal_env("regulator", temp, i + 1, t, source_id="sim.probe.regulator"))
         envs.append(power_env("bus_5v", 2.0 + 0.01 * rng.normal(), i + 1, t))
     return envs
 
@@ -136,7 +136,7 @@ def test_plausibility_checks():
     assert all(e.payload.level == "L0" for e in out)
     gap = [e.payload for e in out if e.payload.code == "PLAUS_SEQ_GAP"]
     assert [(g.channel, g.subsystem, g.data["stat"]) for g in gap] == [
-        ("sim.thermal", "thermal", 3.0), ("sim.power", "power", 3.0)]
+        ("sim.probe.regulator", "thermal", 3.0), ("sim.power", "power", 3.0)]
     stuck = [e for e in out if e.payload.code == "PLAUS_STUCK"]
     assert len(stuck) == 1
     assert stuck[0].payload.channel == "thermal.regulator"
@@ -149,7 +149,38 @@ def test_plausibility_checks():
     assert "power.bus_5v" not in {e.payload.channel for e in out}
     for e in out:
         assert REQUIRED <= set(e.payload.data)
+        assert e.payload.data["source_id"] in ("sim.probe.regulator", "sim.power")
     assert codes.count("PLAUS_RANGE") == 1
+
+
+def test_secondary_source_has_its_own_plausibility_channel():
+    """A second source on a node (IR array) is checked on ``thermal.<node>@<short_source>``."""
+    envs = []
+    for i in range(1500):
+        t = i * DT_US
+        envs.append(thermal_env("battery", 20.0 + 0.05 * np.sin(i), i + 1, t, source_id="sim.probe.battery"))
+        envs.append(thermal_env("battery", 31.0, i + 1, t, source_id="sim.ir_array"))   # stuck IR
+    out = run(AnomalyStage(seq_gap=False), envs)
+    stuck = [e.payload for e in out if e.payload.code == "PLAUS_STUCK"]
+    assert [(p.channel, p.data["source_id"]) for p in stuck] == [("thermal.battery@ir_array", "sim.ir_array")]
+
+
+def test_flush_pushes_last_bin_and_gap_restarts_whitener():
+    cfg = {"*": {"warmup": 30, "ewma_enabled": False, "cusum_arl0_s": 1e4}}
+    st = AnomalyStage(residual_config=cfg)
+    x = np.random.default_rng(5).normal(0, 1, 600)   # 60 s of 10 Hz -> 30 s warm-up + 30 s
+    x[-10:] = 400.0                                   # the last 1 s bin is the only anomalous one
+    out = run(st, residual_envs("power.bus_5v", x))
+    assert out == []
+    fl = st.flush()
+    assert [e.payload.code for e in fl] == ["ANOM_CUSUM"]
+    assert fl[0].t_aligned_us == 59 * 1_000_000 and st.flush() == []
+    # gap: the whitener differences against nothing, not against the pre-gap sample
+    ch = st._res["power.bus_5v"]
+    assert ch.whitener._prev is not None
+    st.process(residual_envs("power.bus_5v", np.zeros(1), t0_us=200_000_000)[0])
+    st.flush()
+    assert ch.whitener._prev == 0.0
 
 
 def test_determinism_and_reset():
@@ -185,3 +216,26 @@ def test_short_warmup_preset():
     x = np.random.default_rng(12).normal(0, 1, 6000)
     x[4000:] += 1.0
     assert any(e.payload.code == "ANOM_CUSUM" for e in run(st, residual_envs("power.bus_5v", x)))
+
+
+def test_periodic_baseline_channel_removes_orbit_residual_but_sees_faults():
+    """Orbit-periodic model error (5x sensor noise) gives no alarm with the baseline, a 0.5 degC step does."""
+    P = 600.0                                          # short "orbit" to keep the test fast
+    rng = np.random.default_rng(2)
+    t = np.arange(0, 6 * P, 1.0)
+    x = 0.4 * np.sin(2 * np.pi * t / P) + rng.normal(0, 0.08, t.size)
+    cfg = {"baseline_period_s": P, "baseline_settle_s": 60.0, "mean_track_s": 1800.0, "warmup": 300,
+           "baseline_harmonics": 8,
+           "whitener_sigma_inflation": 1.0}
+    st = AnomalyStage(residual_config={"*": cfg})
+    envs = [Envelope("ground.twin", SourceKind.GROUND, i + 1, int(tt * 1e6), Residual("thermal.fpga", float(v), 1.0, 0.0))
+            for i, (tt, v) in enumerate(zip(t, x))]
+    assert run(st, envs) == []
+    plain = AnomalyStage(residual_config={"*": {"warmup": 300}})
+    assert run(plain, envs) != []                     # the same residual without the baseline alarms
+    y = x.copy()
+    y[int(5 * P):] += 0.5
+    envs = [Envelope("ground.twin", SourceKind.GROUND, i + 1, int(tt * 1e6), Residual("thermal.fpga", float(v), 1.0, 0.0))
+            for i, (tt, v) in enumerate(zip(t, y))]
+    out = run(AnomalyStage(residual_config={"*": cfg}), envs)
+    assert out and out[0].t_aligned_us / 1e6 - 5 * P < 20

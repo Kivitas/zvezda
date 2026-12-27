@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from zvezda.messages import (
     Envelope,
@@ -21,8 +22,16 @@ SC = Path(__file__).resolve().parents[2] / "config" / "thermal" / "spacecraft.ya
 MEASURED = ("fpga", "regulator", "battery", "mcu", "radio", "panel_pz", "structure")
 
 
-def _env(seq: int, t_us: int, payload) -> Envelope:
-    return Envelope(source_id="sim.plant", kind=SourceKind.SIM, seq=seq, t_aligned_us=t_us, payload=payload)
+def _env(seq: int, t_us: int, payload, source_id: str | None = None) -> Envelope:
+    """Source ids as in the pipeline: probes ``sim.probe.<node>``, loads from the supervisor."""
+    if source_id is None:
+        if isinstance(payload, ThermalReading):
+            source_id = f"sim.probe.{payload.node}"
+        elif isinstance(payload, LoadCommand):
+            source_id = "onboard.supervisor"
+        else:
+            source_id = "sim.plant"
+    return Envelope(source_id=source_id, kind=SourceKind.SIM, seq=seq, t_aligned_us=t_us, payload=payload)
 
 
 def make_stream(duration_s: float, fault_at_s: float | None = None, fault_w: float = 1.5, seed: int = 0,
@@ -177,3 +186,36 @@ def test_stage_performance_10min_10hz() -> None:
     t0 = time.process_time()
     run(stage, stream)
     assert time.process_time() - t0 < 6.0
+
+
+def test_secondary_source_gets_its_own_channel_and_never_moves_the_state() -> None:
+    """thermal.<node> = primary probe only; an IR reading goes to thermal.<node>@ir_array."""
+    stage = TwinStage.from_yaml(SC, assim_gain_per_s=1.0)
+    stream = make_stream(20.0)
+    out = run(stage, stream)
+    before = stage.temps_c()["battery"]
+    t = stage.t_us + 100_000
+    ir = stage.process(_env(10**6, t, ThermalReading(node="battery", temp_c=before + 5.0), "sim.ir_array"))
+    res = [e.payload for e in ir if isinstance(e.payload, Residual)]
+    assert [r.channel for r in res] == ["thermal.battery@ir_array"]
+    assert res[0].value == pytest.approx(5.0, abs=0.05)
+    assert stage.temps_c()["battery"] == pytest.approx(before, abs=0.05)   # no nudge from IR
+    assert {e.payload.channel for e in out if isinstance(e.payload, Residual)} == (
+        {f"thermal.{n}" for n in MEASURED} | {"power.bus_5v"})
+    # an IR reading first in the init window does not set the initial state either
+    s2 = TwinStage.from_yaml(SC)
+    s2.process(_env(1, 0, ThermalReading(node="fpga", temp_c=50.0), "sim.ir_array"))
+    s2.process(_env(2, 100_000, ThermalReading(node="fpga", temp_c=21.0)))
+    assert s2.temps_c()["fpga"] == pytest.approx(21.0, abs=0.1)
+
+
+def test_only_supervisor_load_commands_are_applied() -> None:
+    """A request the supervisor blocked (e.g. a ground what-if) must not change the twin's loads."""
+    stage = TwinStage.from_yaml(SC)
+    stage.process(_env(1, 0, LoadCommand(group="bus_5v", power_w=9.0), "ground.ops"))
+    assert stage.loads["bus_5v"] == pytest.approx(2.0)
+    stage.process(_env(2, 100_000, LoadCommand(group="bus_5v", power_w=1.0)))
+    assert stage.loads["bus_5v"] == pytest.approx(1.0)
+    anyone = TwinStage.from_yaml(SC, load_sources=None)
+    anyone.process(_env(1, 0, LoadCommand(group="bus_5v", power_w=9.0), "ground.ops"))
+    assert anyone.loads["bus_5v"] == pytest.approx(9.0)

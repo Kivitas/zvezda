@@ -75,7 +75,7 @@ Read by `core/zvezda/api/app.py` when the server starts:
 | Variable | Meaning |
 |---|---|
 | `ZVEZDA_AUTOSTART` | Scenario to start on launch. Default `nominal`; set it empty to start none. |
-| `ZVEZDA_SHORT_WARMUP` | `1` uses a 5-minute detector warm-up instead of 30 minutes. Default `0`. |
+| `ZVEZDA_SHORT_WARMUP` | `1` uses a 5-minute detector warm-up instead of the default 2 hours (one full orbit baseline fit after twin settling); start-up pre-roll is shorter but thermal false alarms are higher. Default `0`. |
 | `ZVEZDA_RECORD` | `0` turns recording off. Default records each run to `recordings/tmp/<run_id>.mcap`. |
 | `ZVEZDA_SPEED` | Initial simulation speed. Default `1` (real time). |
 

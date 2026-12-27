@@ -47,19 +47,42 @@ These numbers assume Gaussian residuals; real data has heavier tails and model
 error, so the measured clean-run FAR (``metrics``) is the number to report,
 not the design value.
 
-Input selection (``ResidualChannelConfig.input``): ``"normalized"`` (default)
-uses ``value / sigma`` (falls back to ``value`` if ``sigma <= 0``) so a
-twin band that widens during transients desensitises the detector;
-``"value"`` and ``"whitened"`` use those fields directly. The Whitener always
-runs (it re-standardises the 1 s means).
+Input selection (``ResidualChannelConfig.input``): ``"value"`` (default) uses the
+raw residual; the Whitener standardises it with the scale fitted on the warm-up.
+``"normalized"`` uses ``value / sigma`` (falls back to ``value`` if ``sigma <= 0``)
+and ``"whitened"`` the producer's ``whitened`` field. Do not use ``"normalized"``
+with the twin's residuals: their ``sigma`` follows the ensemble spread, which
+changes 2-4x over an orbit, while the whitener's scale is frozen after warm-up,
+so the effective threshold would swing by the same factor and the ARL design
+would no longer hold.
+
+Data gaps: if more than ``gap_reset_s`` passes between two detector samples
+(e.g. a sensor dropout), the whitener forgets its previous sample
+(:meth:`Whitener.restart`) instead of differencing across the gap.
+End of stream: :meth:`AnomalyStage.flush` pushes the last, still open 1 s bins
+through the detectors.
+
+Periodic baseline (``baseline_period_s`` > 0, used by the pipeline for thermal
+channels with the orbit period): the warm-up then lasts ``baseline_settle_s`` plus
+one full period; over the last period a :class:`PeriodicBaseline` (Fourier series +
+linear in-window drift) is fitted and subtracted, the AR(1) model is fitted on what
+is left, and the whitener mean starts at the local level of the last 10 min. With
+``mean_track_s`` > 0 the whitener mean then follows slow drift (EWMA, time constant
+``mean_track_s``), gated: only while every detector is armed and ``|z| < 3``, so a
+fault that has raised an alarm is never learnt. This turns the twin's deterministic,
+orbit-repeating model error into a modelled term instead of noise (see
+``zvezda.pipeline.THERMAL_RESIDUAL`` for the measured numbers).
 
 Warm-up: the first ``warmup`` decimated samples (default 1800 = 30 min) fit the
 whitener; no residual detection happens during warm-up. A fault already present
 at start-up is absorbed into ``mu`` (only plausibility checks can see it).
 
-Plausibility runs on raw ``ThermalReading`` (channel ``thermal.<node>``) and
-``PowerReading`` (channel ``power.<channel>``, value ``power_w``) and sequence
-gaps per ``source_id`` of those raw envelopes.
+Plausibility runs on raw ``ThermalReading`` and ``PowerReading`` (channel
+``power.<channel>``, value ``power_w``) and sequence gaps per ``source_id`` of those
+raw envelopes. Thermal channels follow :func:`zvezda.twin.channels.thermal_channel`:
+``thermal.<node>`` for the node's primary probe, ``thermal.<node>@<short_source>`` for
+any other source, so each source has its own checks. Every plausibility event's data
+carries the ``source_id`` of the reading that raised it.
 """
 from __future__ import annotations
 
@@ -67,6 +90,9 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from typing import Any
+
+import numpy as np
+from scipy.stats import trim_mean
 
 from zvezda.messages import (
     Envelope,
@@ -79,6 +105,7 @@ from zvezda.messages import (
     ThermalReading,
 )
 
+from ..twin.channels import PRIMARY_SOURCE_FMT, thermal_channel
 from .detectors import Alarm, Cusum, Ewma, design_cusum, design_ewma
 from .plausibility import (
     DEFAULT_PLAUSIBILITY,
@@ -89,7 +116,7 @@ from .plausibility import (
     SeqGapCheck,
     StuckCheck,
 )
-from .whitening import Whitener
+from .whitening import PeriodicBaseline, Whitener
 
 SOURCE_ID = "ground.anomaly"
 
@@ -98,7 +125,7 @@ SOURCE_ID = "ground.anomaly"
 class ResidualChannelConfig:
     """Per-residual-channel detector settings (see module docstring for defaults rationale)."""
     enabled: bool = True
-    input: str = "normalized"            # "normalized" | "value" | "whitened"
+    input: str = "value"                 # "value" | "normalized" | "whitened"
     decimate_s: float = 1.0              # 0 -> no decimation (use sample_period_s for ARL conversion)
     sample_period_s: float = 0.1         # nominal input period when decimate_s == 0
     warmup: int = 1800                   # samples after decimation (30 min at 1 Hz)
@@ -115,6 +142,12 @@ class ResidualChannelConfig:
     ewma_L: float | None = None          # override designed L
     rearm_frac: float = 0.5
     severity: Severity = Severity.MEDIUM
+    gap_reset_s: float = 10.0            # whitener forgets its last sample after a gap longer than this
+    baseline_period_s: float = 0.0       # >0: subtract a periodic baseline (e.g. orbit period) fitted on warm-up
+    baseline_harmonics: int = 40         # Fourier harmonics of the periodic baseline
+    baseline_drift_order: int = 1        # polynomial order of the in-window drift fitted with it
+    baseline_settle_s: float = 0.0       # warm-up samples older than this before the fit window are dropped
+    mean_track_s: float = 0.0            # >0: time constant of slow, gated tracking of the whitener mean
 
     def __post_init__(self) -> None:
         if self.input not in ("normalized", "value", "whitened"):
@@ -123,6 +156,8 @@ class ResidualChannelConfig:
             raise ValueError("decimate_s must be >= 0 and sample_period_s > 0")
         if not 0.0 < self.rearm_frac < 1.0:
             raise ValueError("rearm_frac must be in (0, 1)")
+        if self.baseline_period_s < 0 or self.baseline_harmonics < 1 or self.mean_track_s < 0:
+            raise ValueError("baseline_period_s/mean_track_s must be >= 0 and baseline_harmonics >= 1")
 
     @property
     def period_s(self) -> float:
@@ -196,6 +231,12 @@ class _ResidualChannel:
         self._bin_sum = 0.0
         self._bin_raw = 0.0
         self._bin_n = 0
+        self.gap_reset_us = round(cfg.gap_reset_s * 1e6)
+        self._last_sample_us: int | None = None
+        self.baseline = PeriodicBaseline(cfg.baseline_period_s, cfg.baseline_harmonics,
+                                         drift_order=cfg.baseline_drift_order) if cfg.baseline_period_s else None
+        self._wbuf: list[tuple[float, float]] = []     # (t_s, x) warm-up buffer in baseline mode
+        self._track_alpha = period / cfg.mean_track_s if cfg.mean_track_s > 0 else 0.0
 
     def _select(self, r: Residual) -> float:
         mode = self.cfg.input
@@ -225,7 +266,27 @@ class _ResidualChannel:
         self._bin_n += 1
         return out
 
+    def flush(self) -> list[tuple[str, Alarm, float]]:
+        """Push the open bin (end of stream) through the detectors."""
+        if self.bin_us <= 0 or self._bin_idx is None or self._bin_n == 0:
+            return []
+        out = self._detect(self._bin_sum / self._bin_n, self._bin_raw / self._bin_n, self._bin_idx * self.bin_us)
+        self._bin_sum = self._bin_raw = 0.0
+        self._bin_n = 0
+        self._bin_idx = None
+        return out
+
     def _detect(self, x: float, raw: float, t_sample_us: int) -> list[tuple[str, Alarm, float]]:
+        last = self._last_sample_us
+        if last is not None and t_sample_us - last > self.gap_reset_us:
+            self.whitener.restart()
+        self._last_sample_us = t_sample_us
+        if self.baseline is not None:
+            t_s = t_sample_us / 1e6
+            if not self.whitener.ready:
+                self._warmup_baseline(t_s, x)
+                return []
+            x = x - self.baseline(t_s)
         z = self.whitener.update(x)
         if z is None:
             return []
@@ -234,7 +295,40 @@ class _ResidualChannel:
             out += [("cusum", a, raw) for a in self.cusum.update(z, t_sample_us)]
         if self.ewma is not None:
             out += [("ewma", a, raw) for a in self.ewma.update(z, t_sample_us)]
+        if self._track_alpha and abs(z) < 3.0 and self._in_control():
+            self.whitener.track_mean(x, self._track_alpha)
         return out
+
+    def _in_control(self) -> bool:
+        """No detector is in alarm (all armed): only then may the mean be tracked."""
+        c, e = self.cusum, self.ewma
+        if c is not None and not (c._armed_pos and c._armed_neg):
+            return False
+        return e is None or (e._armed_pos and e._armed_neg)
+
+    def _warmup_baseline(self, t_s: float, x: float) -> None:
+        """Buffer warm-up samples until one full period is covered, then fit baseline + AR(1)."""
+        self._wbuf.append((t_s, float(x)))
+        span = self._wbuf[-1][0] - self._wbuf[0][0] + self.cfg.period_s
+        if len(self._wbuf) < self.cfg.warmup or span < self.cfg.baseline_period_s + self.cfg.baseline_settle_s:
+            return
+        arr = np.array(self._wbuf)
+        arr = arr[arr[:, 0] > arr[-1, 0] - self.cfg.baseline_period_s]   # the last full period
+        self._wbuf = []
+        assert self.baseline is not None
+        self.baseline.fit(arr[:, 0], arr[:, 1])
+        b = self.baseline
+        # whitener fit on the full-model residual (periodic + in-window drift), so its centre is the end level
+        de = arr[:, 1] - np.array([b(t) for t in arr[:, 0]]) - b.drift(arr[:, 0] - arr[-1, 0])
+        mu, phi, sig = Whitener.fit(de, self.cfg.whitener_center, self.whitener.min_sigma)
+        if self.cfg.whitener_center:
+            # Start from the *local* level of the last 10 min: the edge of a linear drift fit is its least
+            # reliable point when the drift curves (exponential settling); mean tracking takes over from here.
+            tail = arr[:, 0] > arr[-1, 0] - 600.0
+            local = arr[tail, 1] - np.array([b(t) for t in arr[tail, 0]])
+            if local.size >= 10:
+                mu = float(trim_mean(local, 0.1))
+        self.whitener.set_model(mu, phi, sig, prev=float(de[-1]))
 
 
 class _PlausChannel:
@@ -267,6 +361,8 @@ class AnomalyStage(Stage):
             channel prefix before the first ``"."`` (``thermal.regulator`` -> ``thermal``).
         seq_gap: enable sequence-gap checking on raw reading envelopes.
         source_id: source id of emitted events.
+        primary_source: primary probe source id pattern for thermal channel names
+            (see :mod:`zvezda.twin.channels`; ``None`` = every source is primary).
 
     Emitted ``Event.data`` always contains ``stat``, ``threshold``,
     ``direction`` ("+"/"-"), ``first_t_us`` (estimated onset) and
@@ -277,12 +373,14 @@ class AnomalyStage(Stage):
     def __init__(self, residual_config: Mapping[str, Any] | None = None,
                  plausibility_config: Mapping[str, Any] | None = None,
                  subsystem_map: Mapping[str, str] | None = None,
-                 seq_gap: bool = True, source_id: str = SOURCE_ID) -> None:
+                 seq_gap: bool = True, source_id: str = SOURCE_ID,
+                 primary_source: str | None = PRIMARY_SOURCE_FMT) -> None:
         self.residual_config = self._merge(DEFAULT_RESIDUAL_CONFIG, residual_config, ResidualChannelConfig)
         self.plausibility_config = self._merge(DEFAULT_PLAUSIBILITY, plausibility_config, PlausibilityConfig)
         self.subsystem_map = dict(subsystem_map or {})
         self.seq_gap_enabled = bool(seq_gap)
         self.source_id = source_id
+        self.primary_source = primary_source
         self._design_cache: dict[tuple, Any] = {}
         self.reset()
 
@@ -333,7 +431,7 @@ class AnomalyStage(Stage):
         if isinstance(p, Residual):
             return self._on_residual(env, p)
         if isinstance(p, ThermalReading):
-            return self._on_reading(env, f"thermal.{p.node}", p.temp_c)
+            return self._on_reading(env, thermal_channel(p.node, env.source_id, self.primary_source), p.temp_c)
         if isinstance(p, PowerReading):
             return self._on_reading(env, f"power.{p.channel}", p.power_w)
         return []
@@ -345,19 +443,20 @@ class AnomalyStage(Stage):
             if not cfg.enabled:
                 return []
             ch = self._res[r.channel] = _ResidualChannel(cfg, self._design_cache)
-        out: list[Envelope] = []
-        sub = self.subsystem_of(r.channel)
-        for det, a, raw in ch.push(r, env.t_aligned_us):
-            code = "ANOM_CUSUM" if det == "cusum" else "ANOM_EWMA"
-            arl0 = ch.cfg.cusum_arl0_s if det == "cusum" else ch.cfg.ewma_arl0_s
-            data: dict[str, Any] = {"stat": float(a.stat), "threshold": float(a.threshold),
-                                    "direction": a.direction, "first_t_us": int(a.first_t_us),
-                                    "detector": det, "arl0_s": float(arl0), "bin_mean": float(raw)}
-            data.update({kk: float(vv) for kk, vv in a.extra.items()})
-            msg = (f"{det.upper()} {a.direction} alarm on {r.channel}: stat {a.stat:.2f} > "
-                   f"{a.threshold:.2f} (mean residual {raw:+.3g})")
-            out.append(self._event(env.t_aligned_us, code, ch.cfg.severity, sub, r.channel, msg, "L3", data))
-        return out
+        return [self._residual_event(env.t_aligned_us, r.channel, ch, det, a, raw)
+                for det, a, raw in ch.push(r, env.t_aligned_us)]
+
+    def _residual_event(self, t_us: int, channel: str, ch: _ResidualChannel, det: str, a: Alarm,
+                        raw: float) -> Envelope:
+        code = "ANOM_CUSUM" if det == "cusum" else "ANOM_EWMA"
+        arl0 = ch.cfg.cusum_arl0_s if det == "cusum" else ch.cfg.ewma_arl0_s
+        data: dict[str, Any] = {"stat": float(a.stat), "threshold": float(a.threshold),
+                                "direction": a.direction, "first_t_us": int(a.first_t_us),
+                                "detector": det, "arl0_s": float(arl0), "bin_mean": float(raw)}
+        data.update({kk: float(vv) for kk, vv in a.extra.items()})
+        msg = (f"{det.upper()} {a.direction} alarm on {channel}: stat {a.stat:.2f} > "
+               f"{a.threshold:.2f} (mean residual {raw:+.3g})")
+        return self._event(t_us, code, ch.cfg.severity, self.subsystem_of(channel), channel, msg, "L3", data)
 
     def _on_reading(self, env: Envelope, channel: str, value: float) -> list[Envelope]:
         out: list[Envelope] = []
@@ -375,11 +474,24 @@ class AnomalyStage(Stage):
             ev_channel = env.source_id if a.code == "PLAUS_SEQ_GAP" else channel
             data: dict[str, Any] = {"stat": float(a.stat), "threshold": float(a.threshold),
                                     "direction": a.direction, "first_t_us": int(a.first_t_us),
-                                    "detector": a.code[6:].lower()}
+                                    "detector": a.code[6:].lower(), "source_id": env.source_id}
             data.update(a.extra)
             msg = f"{a.code} on {ev_channel}: stat {a.stat:.4g} vs threshold {a.threshold:.4g}"
             out.append(self._event(env.t_aligned_us, a.code, _PLAUS_SEVERITY[a.code], sub, ev_channel,
                                    msg, "L0", data))
+        return out
+
+    def flush(self, t_us: int | None = None) -> list[Envelope]:
+        """End of stream: run the detectors on every channel's last, still open bin.
+
+        Events are stamped ``t_us`` (default: the bin time). Call before the correlator's flush.
+        """
+        out: list[Envelope] = []
+        for name in sorted(self._res):
+            ch = self._res[name]
+            t_bin = (ch._bin_idx or 0) * ch.bin_us
+            for det, a, raw in ch.flush():
+                out.append(self._residual_event(t_us if t_us is not None else t_bin, name, ch, det, a, raw))
         return out
 
     # ------------------------------------------------------------ reporting

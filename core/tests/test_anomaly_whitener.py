@@ -76,3 +76,34 @@ def test_sigma_inflation():
     assert b.sigma == pytest.approx(1.05 * a.sigma)
     with pytest.raises(ValueError):
         Whitener(sigma_inflation=0.9)
+
+
+def test_trimmed_mean_centre_is_unbiased_on_quantised_data():
+    """Median centring snapped to a quantisation level and left a ~0.3 sigma offset (finding 7)."""
+    rng = np.random.default_rng(3)
+    for b in (0.02, 0.031, 0.05):
+        x = np.round((b + 0.08 * rng.standard_normal(20000)) / 0.0625) * 0.0625
+        mu, _phi, sigma = Whitener.fit(x[:1800])
+        assert abs(mu - x.mean()) < 0.1 * sigma
+
+
+def test_restart_after_gap_uses_stationary_innovation():
+    w = Whitener(warmup=10)
+    w.set_model(0.0, 0.9, 1.0, prev=5.0)
+    w.restart()
+    assert w.update(1.0) == pytest.approx(np.sqrt(1 - 0.81))
+
+
+def test_periodic_baseline_recovers_orbit_profile_with_drift():
+    from zvezda.anomaly.whitening import PeriodicBaseline
+    P = 5400.0
+    t = np.arange(0.0, P, 1.0) + 900.0
+    prof = lambda tt: 0.3 * np.sin(2 * np.pi * tt / P) + 0.1 * np.cos(6 * np.pi * tt / P)
+    drift = 0.1 * (t - t[-1]) / P                     # +0.1 degC over the window
+    x = prof(t) + drift + np.random.default_rng(0).normal(0, 0.09, t.size)
+    b = PeriodicBaseline(P, harmonics=20)
+    b.fit(t, x)
+    later = np.arange(t[-1] + 1, t[-1] + 2 * P, 7.0)
+    err = np.array([b(tt) for tt in later]) - prof(later)
+    assert np.abs(err).max() < 0.03                   # level = end of window, profile continuous at the wrap
+    assert b.drift_per_s * P == pytest.approx(0.1, abs=0.02)

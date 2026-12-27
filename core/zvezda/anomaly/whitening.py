@@ -13,7 +13,12 @@ on a warm-up window and output standardised innovations
 
 Robust fit (``Whitener.fit``):
 
-1. ``mu`` = median of the window; robust scale ``s = 1.4826 * MAD``.
+1. ``mu`` = 20 % trimmed mean of the window (10 % cut at each end); robust scale
+   ``s = 1.4826 * MAD``. Not the median: on quantised data (0.0625 degC probe LSB, 1 Hz,
+   noise ~1.3 LSB) the median snaps to a quantisation level or half-level and leaves a
+   persistent offset of up to ~0.3 sigma_e in every innovation, which a CUSUM integrates into
+   false alarms. The trimmed mean averages across levels (bias << 0.05 sigma_e) and still
+   ignores up to 10 % glitches at either end.
 2. ``phi`` = lag-1 least squares over pairs whose levels are within ``+-4 s``.
 3. Innovations ``e``, robust scale ``s_e = 1.4826 * MAD(e)``; pairs with
    ``|e| > 5 s_e`` (glitches) are dropped and ``phi`` is refitted.
@@ -34,10 +39,11 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.stats import norm
+from scipy.stats import norm, trim_mean
 
 _MAD_TO_SIGMA = 1.482602218505602
 _WINSOR_C = 3.0
+_TRIM = 0.1   # fraction cut at each end for the centre estimate
 
 
 def _winsor_var_factor(c: float) -> float:
@@ -60,7 +66,7 @@ class Whitener:
     Args:
         warmup: number of samples used to fit ``mu``, ``phi`` and ``sigma_e``.
             No output is produced during warm-up.
-        center: subtract the warm-up median (absorbs a constant twin bias).
+        center: subtract the warm-up trimmed mean (absorbs a constant twin bias).
             If False, ``mu`` is fixed at 0.
         adapt_alpha: 0 (default) freezes the model. >0 slowly adapts ``sigma_e``
             only (see module docstring).
@@ -102,7 +108,7 @@ class Whitener:
         x = x[np.isfinite(x)]
         if x.size < 3:
             raise ValueError("need at least 3 finite samples")
-        mu = float(np.median(x)) if center else 0.0
+        mu = float(trim_mean(x, _TRIM)) if center else 0.0
         xc = x - mu
         s = _robust_scale(xc)
         if s <= 0.0:
@@ -135,6 +141,27 @@ class Whitener:
         phi = float(np.dot(a, b) / den) if den > 0 else 0.0
         return min(max(phi, -0.99), 0.99)
 
+    def set_model(self, mu: float, phi: float, sigma: float, prev: float | None = None) -> None:
+        """Install a model fitted elsewhere (``sigma`` is multiplied by ``sigma_inflation``)."""
+        self.mu, self.phi = float(mu), float(phi)
+        self.sigma = max(float(sigma), self.min_sigma) * self.sigma_inflation
+        self.ready = True
+        self._buf = []
+        self._prev = prev
+
+    def track_mean(self, x: float, alpha: float) -> None:
+        """Move ``mu`` towards ``x`` by ``alpha`` (slow bias tracking; the caller gates it)."""
+        self.mu += alpha * (float(x) - self.mu)
+
+    def restart(self) -> None:
+        """Forget the previous sample (after a data gap) but keep the fitted model.
+
+        The next innovation is then taken against the stationary distribution,
+        ``z = (x - mu) * sqrt(1 - phi^2) / sigma_e`` (same unit variance), instead of
+        against a pre-gap sample the AR(1) memory no longer links to.
+        """
+        self._prev = None
+
     def update(self, x: float) -> float | None:
         """Feed one sample. Returns the standardised innovation, or None during warm-up
         (or for a non-finite sample)."""
@@ -149,8 +176,10 @@ class Whitener:
                 self._buf = []
             self._prev = float(x)
             return None
-        prev = self._prev if self._prev is not None else x
-        e = (x - self.mu) - self.phi * (prev - self.mu)
+        if self._prev is None:
+            e = (x - self.mu) * math.sqrt(max(0.0, 1.0 - self.phi * self.phi))
+        else:
+            e = (x - self.mu) - self.phi * (self._prev - self.mu)
         self._prev = float(x)
         z = e / self.sigma
         if self.adapt_alpha > 0.0 and abs(z) < 3.0:
@@ -166,3 +195,86 @@ class Whitener:
             if z is not None:
                 out[i] = z
         return out
+
+
+class PeriodicBaseline:
+    """Periodic mean of a residual (e.g. the orbit-periodic twin model error), fitted once.
+
+    An open-loop twin whose parameters are a few % off leaves a residual that repeats
+    every orbit (it is driven by the environment), with an amplitude several times the
+    sensor noise. That component is deterministic, not noise: it is estimated over a
+    warm-up covering one full period and subtracted before whitening.
+
+    Model (least squares over the warm-up window)::
+
+        x(t) = a + sum_{j=1..d} b_j u^j + sum_{k=1..K} c_k cos(k w t) + s_k sin(k w t),
+        u = (t - t_end) / period,  w = 2 pi / period
+
+    The polynomial (``drift_order`` d, default 1: linear) absorbs a slow drift inside the window (otherwise one period of a
+    drifting residual is indistinguishable from a sawtooth and leaves a step at the wrap
+    point); a truncated Fourier series is continuous across the wrap, which is what makes
+    the drift identifiable. The baseline used afterwards is ``a + periodic(t)``, i.e. the
+    level at the *end* of the window; the drift is not extrapolated (slow level changes
+    after warm-up are the whitener's gated mean tracking, see ``mean_track_s``).
+    Phase is ``t mod period`` on the aligned timeline (the orbit environment's phase
+    reference). ``harmonics`` K sets the resolution (period / 2K, 67 s for 40 harmonics
+    of a 90 min orbit).
+    """
+
+    def __init__(self, period_s: float, harmonics: int = 40, grid_s: float = 1.0, drift_order: int = 1) -> None:
+        if period_s <= 0 or harmonics < 1 or grid_s <= 0 or drift_order < 0:
+            raise ValueError("period_s, harmonics and grid_s must be > 0, drift_order >= 0")
+        self.drift_order = int(drift_order)
+        self.period_s = float(period_s)
+        self.harmonics = int(harmonics)
+        self.n_grid = max(8, round(self.period_s / grid_s))
+        self.grid_s = self.period_s / self.n_grid
+        self.values = np.zeros(self.n_grid)
+        self.level = 0.0
+        self.drift_per_s = 0.0
+        self.ready = False
+
+    def _basis(self, t_s: np.ndarray) -> np.ndarray:
+        w = 2.0 * math.pi / self.period_s
+        k = np.arange(1, self.harmonics + 1)
+        ph = np.outer(np.asarray(t_s, dtype=float), k) * w
+        return np.hstack([np.cos(ph), np.sin(ph)])
+
+    def fit(self, t_s: np.ndarray, x: np.ndarray) -> None:
+        """Fit from samples at times ``t_s`` (seconds); robust to a few glitches (one reweighting pass)."""
+        t_s = np.asarray(t_s, dtype=float)
+        x = np.asarray(x, dtype=float)
+        if t_s.size < 4 * self.harmonics + 4:
+            raise ValueError("periodic baseline: too few samples for the number of harmonics")
+        t_end = float(t_s.max())
+        u = (t_s - t_end) / self.period_s
+        nd = 1 + self.drift_order
+        A = np.hstack([np.vander(u, nd, increasing=True), self._basis(t_s)])
+        keep = np.ones(t_s.size, dtype=bool)
+        for _ in range(2):
+            coef, *_ = np.linalg.lstsq(A[keep], x[keep], rcond=None)
+            r = x - A @ coef
+            s = _robust_scale(r[keep]) or float(np.std(r[keep])) or 1.0
+            keep = np.abs(r) <= 5.0 * s
+        self.level = float(coef[0])
+        self._drift = coef[1:nd].copy()
+        self.drift_per_s = float(coef[1]) / self.period_s if nd > 1 else 0.0
+        grid = np.arange(self.n_grid) * self.grid_s
+        self.values = self.level + self._basis(grid) @ coef[nd:]
+        self.ready = True
+
+    def drift(self, dt_s: np.ndarray) -> np.ndarray:
+        """In-window drift (relative to the end level) at ``dt_s = t - t_end`` (<= 0)."""
+        u = np.asarray(dt_s, dtype=float) / self.period_s
+        return sum(c * u ** (k + 1) for k, c in enumerate(self._drift)) if self.drift_order else 0.0 * u
+
+    def __call__(self, t_s: float) -> float:
+        """Baseline at time ``t_s`` (0 before :meth:`fit`)."""
+        if not self.ready:
+            return 0.0
+        u = math.fmod(t_s, self.period_s) / self.grid_s
+        if u < 0:
+            u += self.n_grid
+        i = int(u)
+        f = u - i
+        return float((1.0 - f) * self.values[i % self.n_grid] + f * self.values[(i + 1) % self.n_grid])

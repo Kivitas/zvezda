@@ -13,8 +13,19 @@ Rules
   ``last_t_us + window_s``. Time advances on **every** envelope given to
   :meth:`process` (feed it the whole stream, not only events), or call
   :meth:`flush` at end of run.
-* Ignored codes: ``INCIDENT_*`` (our own output) and ``FAULT_INJECTED``
-  (ground truth must never leak into incidents / autopsy). Configurable.
+* Ignored codes: every code starting with an ``ignore_prefixes`` entry (default
+  ``INCIDENT_`` = our own output and ``FAULT_`` = fault-injection markers such as
+  ``FAULT_INJECTED`` / ``FAULT_CLEARED``: ground truth must never leak into incidents /
+  autopsy), plus any exact code in ``ignore_codes``.
+* **Attach-only** codes (``attach_prefixes``, default ``FDIR_``): onboard FDIR reactions
+  (limit, overcurrent, isolation, load shed ...) are consequences, not detections. They
+  never open an incident; they join the open incident they belong to and do not extend
+  its time window. They carry subsystem ``"fdir"``, so they are matched by **channel**
+  instead: an incident that already has the same channel (``@source`` suffixes ignored,
+  e.g. FDIR ``thermal.fpga@sim.probe.fpga`` matches ``thermal.fpga``) wins; otherwise the
+  oldest open incident connected to the channel's subsystem (``channel_subsystems`` map,
+  default: the channel prefix). An FDIR event that matches nothing (e.g.
+  ``host.heartbeat``) stays context only (the autopsy still sees it).
 
 Incident event data::
 
@@ -35,11 +46,13 @@ of the envelope that revealed the timeout (data ``t_close_us`` = last_t_us + win
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
 from zvezda.messages import Envelope, Event, Severity, SourceKind, Stage
+
+from ..twin.channels import base_channel
 
 SOURCE_ID = "ground.incident"
 
@@ -49,7 +62,9 @@ DEFAULT_GRAPH_EDGES: tuple[tuple[str, str], ...] = (
     ("sonar", "fusion"),
 )
 
-DEFAULT_IGNORE_CODES: tuple[str, ...] = ("FAULT_INJECTED",)
+DEFAULT_IGNORE_CODES: tuple[str, ...] = ()
+DEFAULT_IGNORE_PREFIXES: tuple[str, ...] = ("INCIDENT_", "FAULT_")
+DEFAULT_ATTACH_PREFIXES: tuple[str, ...] = ("FDIR_",)
 
 _SEV_ORDER = [Severity.INFO, Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
 
@@ -68,7 +83,7 @@ class _Incident:
     channels: list[str] = field(default_factory=list)
     subsystems: list[str] = field(default_factory=list)
 
-    def add(self, env: Envelope, ev: Event) -> None:
+    def add(self, env: Envelope, ev: Event, extend: bool = True) -> None:
         self.event_ids.append(f"{env.source_id}:{env.seq}")
         self.event_codes.append(ev.code)
         self.event_channels.append(ev.channel)
@@ -76,11 +91,13 @@ class _Incident:
             self.channels.append(ev.channel)
         if ev.subsystem not in self.subsystems:
             self.subsystems.append(ev.subsystem)
+        if _SEV_ORDER.index(ev.severity) > _SEV_ORDER.index(self.severity):
+            self.severity = ev.severity
+        if not extend:
+            return
         self.last_t_us = max(self.last_t_us, env.t_aligned_us)
         onset = ev.data.get("first_t_us", env.t_aligned_us) if isinstance(ev.data, dict) else env.t_aligned_us
         self.onset_t_us = min(self.onset_t_us, int(onset))
-        if _SEV_ORDER.index(ev.severity) > _SEV_ORDER.index(self.severity):
-            self.severity = ev.severity
 
     def data(self) -> dict[str, Any]:
         return {
@@ -105,18 +122,27 @@ class IncidentCorrelator(Stage):
     Args:
         window_s: max gap between an incident's last event and a new member.
         edges: undirected subsystem adjacency (same subsystem is always connected).
-        ignore_codes: event codes never grouped (``INCIDENT_*`` is always ignored).
+        ignore_codes: exact event codes never grouped.
+        ignore_prefixes: code prefixes never grouped (``INCIDENT_`` is always ignored).
+        attach_prefixes: code prefixes that only join an open incident (see module docstring).
+        channel_subsystems: ``{channel: subsystem}`` used to place attach-only events.
         source_id: source id of emitted incident events.
     """
 
     def __init__(self, window_s: float = 120.0, edges: Iterable[tuple[str, str]] = DEFAULT_GRAPH_EDGES,
-                 ignore_codes: Iterable[str] = DEFAULT_IGNORE_CODES, source_id: str = SOURCE_ID) -> None:
+                 ignore_codes: Iterable[str] = DEFAULT_IGNORE_CODES,
+                 ignore_prefixes: Iterable[str] = DEFAULT_IGNORE_PREFIXES,
+                 attach_prefixes: Iterable[str] = DEFAULT_ATTACH_PREFIXES,
+                 channel_subsystems: Mapping[str, str] | None = None, source_id: str = SOURCE_ID) -> None:
         self.window_us = round(window_s * 1e6)
         self.adj: dict[str, set[str]] = {}
         for a, b in edges:
             self.adj.setdefault(a, set()).add(b)
             self.adj.setdefault(b, set()).add(a)
         self.ignore_codes = set(ignore_codes)
+        self.ignore_prefixes = tuple(dict.fromkeys(("INCIDENT_", *ignore_prefixes)))
+        self.attach_prefixes = tuple(attach_prefixes)
+        self.channel_subsystems = dict(channel_subsystems or {})
         self.source_id = source_id
         self.reset()
 
@@ -161,7 +187,13 @@ class IncidentCorrelator(Stage):
         t = env.t_aligned_us
         out = self._close_expired(t)
         ev = env.payload
-        if not isinstance(ev, Event) or ev.code.startswith("INCIDENT_") or ev.code in self.ignore_codes:
+        if not isinstance(ev, Event) or ev.code.startswith(self.ignore_prefixes) or ev.code in self.ignore_codes:
+            return out
+        if self.attach_prefixes and ev.code.startswith(self.attach_prefixes):
+            inc = self._attach_target(ev.channel)
+            if inc is not None:
+                inc.add(env, ev, extend=False)
+                out.append(self._emit(t, "INCIDENT_UPDATE", inc))
             return out
         for inc in self._open:  # oldest first
             if any(self.connected(ev.subsystem, s) for s in inc.subsystems):
@@ -175,6 +207,27 @@ class IncidentCorrelator(Stage):
         self._open.append(inc)
         out.append(self._emit(t, "INCIDENT_OPEN", inc))
         return out
+
+    def _channel_subsystem(self, channel: str) -> str:
+        base = base_channel(channel)
+        for key in (channel, base):
+            if key in self.channel_subsystems:
+                return self.channel_subsystems[key]
+        return base.split(".", 1)[0] if "." in base else base
+
+    def _attach_target(self, channel: str) -> _Incident | None:
+        """Open incident an attach-only event on ``channel`` belongs to (None: context only)."""
+        if not channel:
+            return None
+        base = base_channel(channel)
+        for inc in self._open:
+            if any(base_channel(c) == base for c in inc.channels):
+                return inc
+        sub = self._channel_subsystem(channel)
+        for inc in self._open:
+            if any(self.connected(sub, s) for s in inc.subsystems):
+                return inc
+        return None
 
     def flush(self, t_us: int) -> list[Envelope]:
         """Close all open incidents (end of run)."""

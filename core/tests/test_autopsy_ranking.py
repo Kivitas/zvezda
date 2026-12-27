@@ -87,3 +87,32 @@ def test_empty_incident_is_unknown(autopsy):
     rep = autopsy.build([], [], {"incident_id": "INC-0000"})
     assert rep.top.fault == UNKNOWN and rep.top.prob == 1.0
     assert rep.to_markdown()
+
+
+def test_only_applied_load_commands_count_as_load_changes(autopsy):
+    """A blocked / clamped request (not from the supervisor) is not a commanded load change (finding 9)."""
+    from zvezda.autopsy.features import IncidentData
+    from zvezda.messages import Envelope, LoadCommand, SourceKind
+
+    inc = make_incident("heatsink_degraded", seed=4)
+    t = inc.events[0].t_aligned_us
+    req = Envelope("ground.ops", SourceKind.GROUND, 1, t - 10_000_000, LoadCommand(group="payload", power_w=9.0))
+    data = IncidentData.parse(inc.events, [*inc.context, req], autopsy.lib, inc.meta)
+    assert data.load_changes() == []
+    data = IncidentData.parse(inc.events, [*inc.context, req], autopsy.lib, {**inc.meta, "load_sources": None})
+    assert [g for _, g, _, _ in data.load_changes()] == ["payload"]
+
+
+def test_secondary_source_channel_maps_to_its_node(autopsy):
+    """thermal.<node>@<source> alarms are thermal alarms on <node> (one node, not a new one)."""
+    import dataclasses
+
+    from zvezda.autopsy.features import IncidentData
+
+    inc = make_incident("heatsink_degraded", seed=4)
+    ev = inc.events[0]
+    ir = dataclasses.replace(ev, seq=ev.seq + 10_000,
+                             payload=dataclasses.replace(ev.payload, channel=ev.payload.channel + "@ir_array"))
+    data = IncidentData.parse([*inc.events, ir], inc.context, autopsy.lib, inc.meta)
+    nodes = {a.node for a in data.alarms if a.cls == "thermal"}
+    assert ev.payload.channel.split(".", 1)[1] in nodes and not any("@" in (n or "") for n in nodes)

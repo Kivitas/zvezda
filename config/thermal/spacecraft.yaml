@@ -22,11 +22,15 @@ environment:
   penumbra_s: 10.0
 
 uncertainty:                # 1-sigma relative, log-normal; drives forecast / now-cast bands
-  c_rel: 0.10
-  g_rel: 0.15
-  rad_rel: 0.10
-  env_rel: 0.08
-  power_rel: 0.05
+  # Sized to the actual model error: the SIM plant's truth parameters differ from these by
+  # 1.5-2 % (config/sim/plant.yaml), and nominal residuals are ~0.1-0.25 degC rms. The former
+  # 10-15 % gave a 1-sigma ensemble spread of 0.7-2.9 degC, 5-15x the real error, so every
+  # band and residual sigma was meaningless. Re-size from the calibration fit on hardware.
+  c_rel: 0.03
+  g_rel: 0.03
+  rad_rel: 0.03
+  env_rel: 0.03
+  power_rel: 0.02
 
 nodes:
   - {id: structure, name: Structure / main deck, subsystem: structure, C_j_per_k: 1200.0,
@@ -83,16 +87,25 @@ radiative:                  # internal radiation: r = sigma * area_m2 * eps_eff
 power:
   regulator: {node: regulator, efficiency: 0.85}
   battery: {node: battery, voltage_v: 7.4, r_int_ohm: 0.12}
+  # nodes: {node: share of the group's commanded power}. Regulated groups also list the
+  # regulator with share 0: its heat is the conversion loss P * (1/eta - 1), computed by the
+  # power model from `regulator.efficiency`, not a share of P. Listing it keeps one
+  # group -> heated-nodes mapping for the twin, the autopsy topology and the onboard
+  # supervisor (heating_groups / interlocks: a hot or blind regulator sheds and blocks
+  # exactly the rails that heat it). Battery I^2R heating (~0.05 W) is not listed.
   groups:
-    bus_5v:   {nominal_w: 2.0, regulated: true,  nodes: {fpga: 0.6, radio: 0.4}}
-    bus_3v3:  {nominal_w: 0.8, regulated: true,  nodes: {mcu: 0.7, fpga: 0.3}}
+    bus_5v:   {nominal_w: 2.0, regulated: true,  nodes: {fpga: 0.6, radio: 0.4, regulator: 0.0}}
+    bus_3v3:  {nominal_w: 0.8, regulated: true,  nodes: {mcu: 0.7, fpga: 0.3, regulator: 0.0}}
     heater_1: {nominal_w: 0.0, regulated: false, nodes: {battery: 1.0}}
-    payload:  {nominal_w: 1.5, regulated: true,  nodes: {payload: 1.0}}
+    payload:  {nominal_w: 1.5, regulated: true,  nodes: {payload: 1.0, regulator: 0.0}}
 
 twin:                       # TwinStage defaults (constructor keyword arguments)
   step_s: 0.1
   decimation: 1
-  sensor_sigma_c: 0.25
+  sensor_sigma_c: 0.15      # primary probe: noise 0.08 + bias 0.1 degC (1 sigma) in SIM
+  source_sigma_c: {ir_array: 0.45}   # secondary sources by short name (IR: noise 0.3 + bias 0.3)
+  primary_source: "sim.probe.{node}" # residual channel thermal.<node>; others thermal.<node>@<source>
+  load_sources: [onboard.supervisor] # only loads the supervisor actually applied
   power_sigma_w: 0.05
   model_sigma_floor_c: 0.05
   ensemble: 16

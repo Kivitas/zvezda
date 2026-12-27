@@ -75,3 +75,29 @@ def test_custom_graph_and_own_events_ignored():
     o2 = c.process(ev(1, "ANOM_CUSUM", "thermal", "thermal.x", 2))  # power-thermal not in custom graph
     o3 = c.process(o1[0])  # own INCIDENT_OPEN fed back
     assert o2[0].payload.data["incident_id"] == "INC-0002" and o3 == []
+
+
+def test_fault_markers_ignored_and_fdir_attaches_by_channel():
+    """FAULT_* never join (ground truth); FDIR_* join their incident by channel but never open one."""
+    c = IncidentCorrelator(window_s=60, edges=[("power", "thermal")],
+                           channel_subsystems={"thermal.battery": "power", "power.bus_5v": "power"})
+    out = feed(c, [
+        ev(1, "FDIR_HOST_LOST", "fdir", "host.heartbeat", 1, src="onboard.supervisor"),   # nothing open
+        ev(2, "ANOM_CUSUM", "sonar", "sonar.range", 2),
+        ev(3, "ANOM_CUSUM", "thermal", "thermal.fpga", 3),
+        ev(4, "FDIR_LIMIT_RED", "fdir", "thermal.fpga@sim.probe.fpga", 4, sev=Severity.CRITICAL,
+           src="onboard.supervisor"),
+        ev(5, "FAULT_CLEARED", "fdir", "", 5, src="onboard.tc"),
+        ev(6, "FAULT_INJECTED", "power", "power.bus_5v", 6, src="onboard.tc"),
+        ev(7, "FDIR_LOAD_SHED", "fdir", "power.bus_5v", 7, src="onboard.supervisor"),    # via subsystem
+        ev(50, "FDIR_ISOLATE", "fdir", "host.heartbeat", 8, src="onboard.supervisor"),   # unconnected
+    ])
+    assert [x for x, _ in out] == ["INCIDENT_OPEN", "INCIDENT_OPEN", "INCIDENT_UPDATE", "INCIDENT_UPDATE"]
+    d = out[-1][1]
+    assert d["incident_id"] == "INC-0002"
+    assert d["event_codes"] == ["ANOM_CUSUM", "FDIR_LIMIT_RED", "FDIR_LOAD_SHED"]
+    assert d["last_t_us"] == 3 * S          # attach-only events do not extend the window
+    assert out[2][1]["incident_id"] == "INC-0002"
+    out = feed(c, [tick(64)])
+    closed = {x["incident_id"]: x for _, x in out}
+    assert set(closed) == {"INC-0001", "INC-0002"}

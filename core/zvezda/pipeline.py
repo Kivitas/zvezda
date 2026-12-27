@@ -8,9 +8,15 @@ Order of the stages (each one pure and deterministic given seed + scenario + com
                             └ ─ ─ ground L0 events (optional, next step) ┘
 
 The supervisor runs its own onboard L0 checks per (node, source). Feeding the ground anomaly
-stage's L0 events back to it is optional (``ground_l0_feedback``) and off by default: those events
-name a whole channel (``thermal.<node>``), so the supervisor isolates every source of the node,
-declares it blind and sheds the loads that heat it, even when another source (IR) is still good.
+stage's L0 events back to it is optional (``ground_l0_feedback``) and off by default. Ground
+channels are per source (``thermal.<node>`` = primary probe, ``thermal.<node>@<short_source>``
+for any other source, e.g. ``thermal.battery@ir_array``) and every plausibility event carries
+``data["source_id"]``; the supervisor's own keys are ``thermal.<node>@<full source id>``.
+
+Thermal sources: both the probes and the IR array feed the twin and the anomaly engine; each
+(node, source) pair is its own residual / plausibility channel, and only the primary probe
+initialises or nudges the twin state. Loads: the twin and the autopsy apply only the
+supervisor's ``LoadCommand`` (what was actually applied), never blocked or clamped requests.
 
 * **Onboard** (:class:`Pipeline`): the plant, the supervisor (the only authority over loads) and the
   telecommand service. Their envelopes are the *inputs* of the ground segment.
@@ -54,7 +60,7 @@ from zvezda.record import Recorder, config_hash, git_sha
 from zvezda.sim.plant import PLANT_YAML, REPO_ROOT, SPACECRAFT_YAML, STEP_US, Plant
 from zvezda.sim.scenario import Scenario
 from zvezda.tc import TcService
-from zvezda.twin import PowerModel, ThermalNetwork, TwinStage
+from zvezda.twin import PowerModel, ThermalNetwork, TwinStage, base_channel, short_source
 
 GROUND_SOURCES = ("ground.twin", "ground.anomaly", "ground.incident", "ground.autopsy")
 HEARTBEAT_SOURCE = "ground.heartbeat"
@@ -62,7 +68,11 @@ TRUTH_SOURCE = "sim.truth"
 IR_SOURCE = "sim.ir_array"
 AUTOPSY_SOURCE = "ground.autopsy"
 
-CORRELATOR_IGNORE = ("FAULT_INJECTED", "FAULT_CLEARED")
+#: Correlator: fault-injection markers (ground truth) never join incidents; onboard FDIR reactions
+#: join the incident of their channel but never open one (see IncidentCorrelator).
+CORRELATOR_IGNORE_PREFIXES = ("INCIDENT_", "FAULT_")
+CORRELATOR_ATTACH_PREFIXES = ("FDIR_",)
+SUPERVISOR_SOURCE = "onboard.supervisor"
 
 CONFIG_FILES = (
     SPACECRAFT_YAML, PLANT_YAML,
@@ -131,7 +141,7 @@ class AutopsyService(Stage):
         t = env.t_aligned_us
         p = env.payload
         if isinstance(p, LoadCommand):
-            if env.source_id == "onboard.supervisor":
+            if env.source_id == SUPERVISOR_SOURCE:
                 rows = self._loads.setdefault(p.group, [])
                 rows.append(env)
                 cutoff = t - self.context_us
@@ -188,7 +198,7 @@ class AutopsyService(Stage):
 
     def _limit_info(self, data: Mapping[str, Any], t_to: int) -> tuple[int | None, float | None, str]:
         nodes: list[str] = []
-        for ch in data.get("channels", []):
+        for ch in map(base_channel, data.get("channels", [])):
             if ch.startswith("thermal."):
                 nodes.append(ch.split(".", 1)[1])
             elif ch.startswith("power."):
@@ -263,6 +273,7 @@ def subsystem_map(net: ThermalNetwork, power: PowerModel) -> dict[str, str]:
     m: dict[str, str] = {}
     for n in net.nodes:
         m[f"thermal.{n.id}"] = n.subsystem
+        m[f"thermal.{n.id}@{short_source(IR_SOURCE)}"] = n.subsystem
         m[f"sim.probe.{n.id}"] = n.subsystem
     for g in power.groups:
         m[f"power.{g}"] = "power"
@@ -286,29 +297,67 @@ def subsystem_edges(net: ThermalNetwork, power: PowerModel) -> list[tuple[str, s
     return sorted(edges)
 
 
-#: Residual detector settings for thermal channels. The anomaly engine's default whitener scale is
-#: the scatter of 1 s residual means (sensor noise, ~0.09 degC), but the open-loop twin differs from
-#: the plant by ~2 % in its parameters, which leaves an orbit-periodic residual of +-0.1..0.3 degC
-#: (+-0.4 degC on sun-facing panels) that a 30 min warm-up cannot learn. Scaling sigma_e up to the
-#: model-error level keeps the family-wise false-alarm rate at ~0 in 3 h of nominal SIM (seeds 1-3)
-#: while faults of >~0.5 degC are still detected. Power residuals have no model error: defaults.
-THERMAL_RESIDUAL: dict[str, Any] = {"whitener_sigma_inflation": 6.0}
-EXTERIOR_RESIDUAL: dict[str, Any] = {"whitener_sigma_inflation": 12.0}   # nodes with an exterior surface
+#: Residual detector settings for thermal channels (root cause and fix of the thermal false alarms).
+#:
+#: The open-loop twin differs from the plant by ~2 % in its parameters. That leaves a residual of
+#: +-0.1..0.3 degC (+-0.5 degC on exterior nodes) that repeats every orbit (orbit-to-orbit correlation
+#: 0.96-1.00 in nominal SIM; the 60 s means of "this orbit - previous orbit" scatter by only ~0.015-0.03
+#: degC), plus a slow common drift of ~0.02-0.1 degC per orbit while the twin and the plant settle,
+#: against a 1 s sensor-noise scale of ~0.09 degC. Treated as noise, it gave ~50 false alarms/h;
+#: the former fix multiplied sigma_e by 6 (12 on exterior nodes), i.e. raised every threshold 6-12x.
+#: Now the deterministic part is modelled instead (see ``PeriodicBaseline`` / ``ResidualChannelConfig``):
+#:
+#: * ``baseline_period_s`` = orbit period: an orbit-periodic baseline (40-harmonic Fourier series +
+#:   in-window linear drift) is fitted over one full orbit of warm-up and subtracted;
+#: * ``baseline_settle_s``: the first 30 min (twin initial transient) are not used for the fit;
+#: * ``mean_track_s`` = 30 min: gated (|z| < 3 and no detector in alarm) tracking of the slow drift;
+#: * ``whitener_sigma_inflation`` 2: covers the remaining non-periodic model error (60 s means ~0.03 degC,
+#:   ~0.3 sigma_e, which a CUSUM designed for 1-sigma steps would integrate into alarms).
+#:
+#: Cost: the detector warm-up is one orbit + 30 min (7200 s) instead of 30 min. Trade-off: a fault
+#: growing slower than ~0.3 degC/h is partly followed by the mean tracking (detection floor).
+#: Power residuals have no model error: defaults.
+THERMAL_RESIDUAL: dict[str, Any] = {"baseline_settle_s": 1800.0, "mean_track_s": 1800.0,
+                                    "whitener_sigma_inflation": 2.0}
+#: Fallback without a usable orbit baseline (lab environment, or a short-warm-up preset): the former
+#: model-error inflation of sigma_e (6, and 12 for nodes with an exterior surface).
+LEGACY_THERMAL_RESIDUAL: dict[str, Any] = {"whitener_sigma_inflation": 6.0}
+LEGACY_EXTERIOR_RESIDUAL: dict[str, Any] = {"whitener_sigma_inflation": 12.0}
+
+
+def thermal_channels(net: ThermalNetwork) -> list[str]:
+    """Every thermal residual channel of the pipeline: primary probes and the IR array's nodes."""
+    out = [f"thermal.{n.id}" for n in net.nodes]
+    return out + [f"thermal.{n.id}@{short_source(IR_SOURCE)}" for n in net.nodes]
 
 
 def residual_config(net: ThermalNetwork, power: PowerModel, preset: Mapping[str, Any] | None = None
                     ) -> dict[str, dict[str, Any]]:
     """Per-channel residual detector config; ``preset`` (e.g. SHORT_WARMUP_PRESET) applies to every channel.
 
-    A preset's ``whitener_sigma_inflation`` never lowers the thermal model-error inflation.
+    Thermal channels get the orbit-periodic baseline (:data:`THERMAL_RESIDUAL`) when the environment
+    has an orbit period and the preset does not shorten the warm-up (a preset with ``warmup`` and no
+    ``baseline_period_s`` means "short warm-up": legacy inflation, whose ``whitener_sigma_inflation``
+    a preset never lowers).
     """
+    preset = dict(preset or {})
+    period = float(getattr(net.environment, "period_s", 0.0) or 0.0)
+    short = "warmup" in preset and "baseline_period_s" not in preset
+    use_baseline = period > 0 and not short
+    exterior = {f"thermal.{n.id}" for n in net.nodes if n.area_m2 > 0}
     out: dict[str, dict[str, Any]] = {}
-    chans = [(f"thermal.{n.id}", EXTERIOR_RESIDUAL if n.area_m2 > 0 else THERMAL_RESIDUAL) for n in net.nodes]
-    chans += [(f"power.{g}", {}) for g in power.groups]
-    for ch, base in chans:
+    chans: list[tuple[str, dict[str, Any], bool]] = []
+    for ch in thermal_channels(net):
+        if use_baseline:
+            chans.append((ch, {**THERMAL_RESIDUAL, "baseline_period_s": period}, False))
+        else:
+            base = LEGACY_EXTERIOR_RESIDUAL if base_channel(ch) in exterior else LEGACY_THERMAL_RESIDUAL
+            chans.append((ch, dict(base), True))
+    chans += [(f"power.{g}", {}, False) for g in power.groups]
+    for ch, base, legacy in chans:
         cfg = dict(base)
-        for k, v in (preset or {}).items():
-            if k == "whitener_sigma_inflation" and k in cfg:
+        for k, v in preset.items():
+            if k == "whitener_sigma_inflation" and legacy and k in cfg:
                 cfg[k] = max(float(cfg[k]), float(v))
             else:
                 cfg[k] = v
@@ -316,10 +365,12 @@ def residual_config(net: ThermalNetwork, power: PowerModel, preset: Mapping[str,
     return out
 
 
-def _correlator_skips(env: Envelope) -> bool:
-    """FDIR actions and fault-injection markers are context for the autopsy, not incident members."""
-    p = env.payload
-    return isinstance(p, Event) and p.code.startswith(("FDIR_", "FAULT_"))
+def warmup_seconds(cfg: Any) -> float:
+    """Message time a residual channel needs before it can detect (``ResidualChannelConfig``)."""
+    w = cfg.warmup * cfg.period_s
+    if cfg.baseline_period_s > 0:
+        w = max(w, cfg.baseline_period_s + cfg.baseline_settle_s)
+    return float(w)
 
 
 class GroundSegment:
@@ -336,54 +387,47 @@ class GroundSegment:
         plaus: dict[str, Any] = {}
         for n in net.nodes:
             plaus[f"thermal.{n.id}"] = DEFAULT_PLAUSIBILITY["thermal"]
+            plaus[f"thermal.{n.id}@{short_source(IR_SOURCE)}"] = DEFAULT_PLAUSIBILITY["thermal"]
         for g in power.groups:
             plaus[f"power.{g}"] = DEFAULT_PLAUSIBILITY["power"]
         self.anomaly = AnomalyStage(residual_config=residual_config(net, power, anomaly_preset),
                                     plausibility_config=plaus, subsystem_map=smap)
         self.correlator = IncidentCorrelator(window_s=correlator_window_s, edges=subsystem_edges(net, power),
-                                             ignore_codes=CORRELATOR_IGNORE)
+                                             ignore_prefixes=CORRELATOR_IGNORE_PREFIXES,
+                                             attach_prefixes=CORRELATOR_ATTACH_PREFIXES, channel_subsystems=smap)
         self.autopsy = AutopsyService(spacecraft, meta=meta)
-        self.warmup_s = max(c.warmup * c.period_s for c in (self.anomaly.config_for(ch) for ch in
-                                                             residual_config(net, power)))
+        self.warmup_s = max(warmup_seconds(self.anomaly.config_for(ch))
+                            for ch in residual_config(net, power, anomaly_preset))
 
     def reset(self) -> None:
         for s in (self.twin, self.anomaly, self.correlator, self.autopsy):
             s.reset()
 
-    @staticmethod
-    def _twin_input(env: Envelope) -> bool:
-        p = env.payload
-        if isinstance(p, LoadCommand):
-            return env.source_id == "onboard.supervisor"
-        if isinstance(p, ThermalReading):
-            return env.source_id != IR_SOURCE
-        return isinstance(p, PowerReading)
-
     def process(self, env: Envelope) -> list[Envelope]:
         """Feed one onboard envelope; return the ground outputs it caused, in stream order."""
-        tw = self.twin.process(env) if self._twin_input(env) else []
-        an: list[Envelope] = []
-        raw_ok = not (isinstance(env.payload, ThermalReading) and env.source_id == IR_SOURCE)
-        if raw_ok:
-            an += self.anomaly.process(env)
+        tw = self.twin.process(env)
+        an = self.anomaly.process(env)
         for x in tw:
             an += self.anomaly.process(x)
         co: list[Envelope] = []
         for x in (env, *tw, *an):
-            if not _correlator_skips(x):
-                co += self.correlator.process(x)
+            co += self.correlator.process(x)
         au: list[Envelope] = []
         for x in (env, *tw, *an, *co):
             au += self.autopsy.process(x)
         return tw + an + co + au
 
     def flush(self, t_us: int) -> list[Envelope]:
-        """Close open incidents at end of run (and build their final reports)."""
-        co = self.correlator.flush(t_us)
+        """End of run: last detector bins, then close open incidents (and build their final reports)."""
+        an = self.anomaly.flush(t_us)
+        co: list[Envelope] = []
+        for x in an:
+            co += self.correlator.process(x)
+        co += self.correlator.flush(t_us)
         au: list[Envelope] = []
-        for x in co:
+        for x in (*an, *co):
             au += self.autopsy.process(x)
-        return co + au
+        return an + co + au
 
 
 # ===================================================================== pipeline

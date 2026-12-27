@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 
 from zvezda.messages import Envelope, Mode
+from zvezda.twin.channels import base_channel
 
 from .features import FeatureResult, IncidentData, cross_checks, extract_features, split_components
 from .ranking import Hypothesis, NaiveBayesRanker, combine
@@ -138,7 +139,7 @@ class Autopsy:
         elif main.values["primary_role"] == "exterior" and main.values["thermal_spread"] in ("few", "many"):
             sub = "Panels / environment"
         elif main.primary_channel:
-            sub = topo.subsystem(main.primary_channel.split(".", 1)[1])
+            sub = topo.subsystem(base_channel(main.primary_channel).split(".", 1)[1])
         else:
             sub = data.alarms[0].channel
         return f"{kind} — {sub}"

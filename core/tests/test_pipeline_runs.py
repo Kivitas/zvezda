@@ -128,3 +128,43 @@ def test_ground_segment_reset_is_clean():
     g = GroundSegment(anomaly_preset=SHORT)
     g.reset()
     assert g.autopsy.reports == {} and g.correlator.open_incidents == []
+
+
+def test_residual_config_orbit_baseline_and_short_fallback():
+    from zvezda.pipeline import residual_config
+    from zvezda.sim.plant import SPACECRAFT_YAML
+    from zvezda.twin import PowerModel, ThermalNetwork
+
+    net, power = ThermalNetwork.from_yaml(SPACECRAFT_YAML), PowerModel.from_yaml(SPACECRAFT_YAML)
+    full = residual_config(net, power)
+    assert full["thermal.fpga"]["baseline_period_s"] == net.environment.period_s
+    assert full["thermal.fpga"]["whitener_sigma_inflation"] == 2.0
+    assert "thermal.battery@ir_array" in full and full["power.bus_5v"] == {}
+    short = residual_config(net, power, SHORT)
+    assert "baseline_period_s" not in short["thermal.fpga"]
+    assert short["thermal.fpga"]["whitener_sigma_inflation"] == 6.0
+    assert short["thermal.panel_pz"]["whitener_sigma_inflation"] == 12.0
+    g = GroundSegment()
+    assert g.warmup_s == net.environment.period_s + 1800.0
+
+
+def test_cfs1_fdir_events_join_incidents_and_fault_markers_never_do(cfs1_run):
+    p, _ = cfs1_run
+    closed = p.ground.correlator.closed
+    codes = [c for inc in closed for c in inc["event_codes"]]
+    assert any(c.startswith("FDIR_") for c in codes)
+    assert not any(c.startswith(("FAULT_", "INCIDENT_")) for c in codes)
+    assert all(not inc["first_code"].startswith("FDIR_") for inc in closed)   # FDIR never opens one
+
+
+def test_regulator_is_heated_by_every_regulated_rail_for_twin_and_supervisor():
+    from zvezda.fdir import Supervisor
+    from zvezda.sim.plant import SPACECRAFT_YAML
+    from zvezda.twin import PowerModel
+
+    sup = Supervisor.from_config(SPACECRAFT_YAML)
+    pm = PowerModel.from_yaml(SPACECRAFT_YAML)
+    regulated = sorted(g for g, lg in pm.groups.items() if lg.regulated)
+    assert sup.heating_groups("regulator") == regulated
+    heat = pm.node_heat_w({"bus_5v": 2.0})
+    assert heat["regulator"] == pytest.approx(2.0 * (1 / pm.regulator_efficiency - 1))   # loss only, no share

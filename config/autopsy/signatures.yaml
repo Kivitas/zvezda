@@ -166,11 +166,11 @@ topology:
     - [panel_nz, structure]
     - [panel_px, structure]
     - [panel_nx, structure]
-  load_groups:              # group -> nodes that dissipate its commanded power
-    bus_5v: [fpga, radio]
-    bus_3v3: [mcu, fpga]
+  load_groups:              # group -> nodes it heats (regulator: conversion loss of regulated rails)
+    bus_5v: [fpga, radio, regulator]
+    bus_3v3: [fpga, mcu, regulator]
     heater_1: [battery]
-    payload: [payload]
+    payload: [payload, regulator]
   # Nodes whose heat follows ANY bus current (conversion / I^2R losses). Used only to
   # decide whether alarms belong to one incident component (see features.split_components).
   electrically_coupled: [regulator, battery]
@@ -210,12 +210,15 @@ faults:
     prior: 1.0
     description: >
       The conductive path from one unit to the structure degrades. That node runs
-      hot vs the twin with normal power; other probes and IR agree it is hot.
+      hot vs the twin with normal power; other probes and IR agree it is hot. Its heat
+      no longer reaches the structure, so with sensitive detection the structure and
+      the nodes around it are later seen running slightly cold (energy is conserved):
+      the first alarm is "+", later ones may be "-" on several nodes.
     key_features: [power_dir, thermal_dir]
     features:
       power_dir: none
-      thermal_dir: pos
-      thermal_spread: single
+      thermal_dir: {pos: 0.6, mixed: 0.38}
+      thermal_spread: {single: 0.5, few: 0.25, many: 0.23}
       primary_role: {load: 0.6, regulator: 0.2, battery: 0.2}
       neighbour_comove: {"no": 0.8}
       cross_check: {agree: 0.7}

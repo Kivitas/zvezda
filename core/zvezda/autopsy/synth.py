@@ -140,10 +140,10 @@ def make_incident(faults: str | Mapping[str, Any] | Sequence[str | Mapping[str, 
         return Envelope(source_id=src, kind=kind, seq=seq[src], t_aligned_us=int(t), payload=payload)
 
     for g, w in COMMANDED.items():
-        ctx.append(env("ops", t_us[0], LoadCommand(group=g, power_w=w)))
+        ctx.append(env("onboard.supervisor", t_us[0], LoadCommand(group=g, power_w=w)))
         ch = np.flatnonzero(np.diff(cmd[g]) != 0)
         for i in ch:
-            ctx.append(env("ops", t_us[i + 1], LoadCommand(group=g, power_w=float(cmd[g][i + 1]))))
+            ctx.append(env("onboard.supervisor", t_us[i + 1], LoadCommand(group=g, power_w=float(cmd[g][i + 1]))))
 
     residual_series: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
     for nd in NODES:

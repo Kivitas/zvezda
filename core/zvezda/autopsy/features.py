@@ -41,6 +41,7 @@ from zvezda.messages import (
     ThermalReading,
     TwinPrediction,
 )
+from zvezda.twin.channels import base_channel
 
 from .signatures import SignatureLibrary
 
@@ -53,6 +54,9 @@ FEATURE_NAMES: tuple[str, ...] = (
 SEVERITY_ORDER = [Severity.INFO, Severity.LOW, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
 _PLAUS_PRIORITY = {"stuck": 0, "seq_gap": 1, "range": 2, "rate": 3}
 _EXCLUDED_CODES = ("INCIDENT_", "FAULT_")   # never used as evidence
+#: Sources whose ``LoadCommand`` is a load actually applied (the supervisor echoes what it applied;
+#: requests it blocked or clamped are not loads). Override with ``meta["load_sources"]`` (None = all).
+DEFAULT_LOAD_SOURCES: tuple[str, ...] = ("onboard.supervisor",)
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,7 @@ class Alarm:
     @property
     def node(self) -> str | None:
         """Thermal node id if the channel is a thermal channel."""
-        return self.channel.split(".", 1)[1] if self.channel.startswith("thermal.") else None
+        return _node_of(self.channel)
 
     @property
     def group(self) -> str | None:
@@ -108,6 +112,8 @@ class IncidentData:
         """Split envelopes into alarms and context series."""
         meta = dict(meta or {})
         topo = lib.topology
+        ls = meta.get("load_sources", DEFAULT_LOAD_SOURCES)
+        load_sources = None if ls is None else frozenset(ls)
         ctx = sorted(context, key=lambda e: (e.t_aligned_us, e.source_id, e.seq))
         inc = sorted(incident_events, key=lambda e: (e.t_aligned_us, e.source_id, e.seq))
         residuals: dict[str, list[tuple[int, float, float, float]]] = defaultdict(list)
@@ -130,7 +136,8 @@ class IncidentData:
                 power[p.channel].append((t, float(p.power_w)))
                 source_groups[e.source_id].add(p.channel)
             elif isinstance(p, LoadCommand):
-                loads[p.group].append((t, float(p.power_w)))
+                if load_sources is None or e.source_id in load_sources:
+                    loads[p.group].append((t, float(p.power_w)))
             elif isinstance(p, TwinPrediction):
                 if p.horizon_s == 0.0:
                     preds[p.node].append((t, float(p.temp_c), float(p.band_lo_c), float(p.band_hi_c)))
@@ -302,10 +309,10 @@ def split_components(data: IncidentData) -> list[list[str]]:
         coupled.update(topo.load_groups.get(g or "", ()))
     main = list(power)
     for c in chans:
-        node = c.split(".", 1)[1] if c.startswith("thermal.") else None
+        node = _node_of(c)
         if node is not None and node in coupled and c not in main:
             main.append(c)
-    main_nodes = {c.split(".", 1)[1] for c in main if c.startswith("thermal.")}
+    main_nodes = {n for n in map(_node_of, main) if n is not None}
     disagree = {x["node"] for x in cross_checks(data, chans) if not x["agree"]}
     for c in chans:
         a = first[c]
@@ -335,7 +342,8 @@ def split_components(data: IncidentData) -> list[list[str]]:
 
 
 def _node_of(ch: str) -> str | None:
-    return ch.split(".", 1)[1] if ch.startswith("thermal.") else None
+    """Node of a thermal channel; a secondary-source channel ``thermal.<node>@<src>`` maps to ``<node>``."""
+    return base_channel(ch).split(".", 1)[1] if ch.startswith("thermal.") else None
 
 
 def _adjacent(a: str, b: str, topo: Any) -> bool:
@@ -457,7 +465,7 @@ def extract_features(data: IncidentData, channels: Iterable[str] | None = None) 
     # neighbour co-movement
     f["neighbour_comove"] = "na"
     if primary is not None and prim_alarm is not None:
-        node = primary.split(".", 1)[1]
+        node = _node_of(primary) or primary.split(".", 1)[1]
         onset = min(prim_alarm.first_t_us, prim_alarm.t_us)
         _, zp = data.z_series(primary, onset, t_end)
         sign = {"+": 1.0, "-": -1.0}.get(prim_alarm.direction, float(np.sign(np.mean(zp))) if zp.size else 0.0)
@@ -505,23 +513,33 @@ def extract_features(data: IncidentData, channels: Iterable[str] | None = None) 
         f["plaus"] = "none"
 
     # noise: max rolling robust scatter (bursts) and min rolling RMS scatter (stuck / flat-lined)
+    # Both are relative to the channel's own scatter before the incident (when there is enough of it),
+    # so the feature does not depend on how well the producer's residual sigma is calibrated.
     ratio, low = 0.0, math.inf
+    hi_ch = lo_ch = ""
     for c in chans:
         if c in data.residuals:
-            _, z = data.z_series(c, data.t_first_us - round(30e6), t_end)
-            ratio = max(ratio, _rolling_noise(z))
             ch_al = [a for a in alarms if a.channel == c]
             onset = min(min(a.first_t_us, a.t_us) for a in ch_al) if ch_al else data.t_first_us
+            ref = _reference_scatter(data, c, min(onset, data.t_first_us) - round(30e6))
+            _, z = data.z_series(c, data.t_first_us - round(30e6), t_end)
+            r_hi = _rolling_noise(z) / ref
+            if r_hi > ratio:
+                ratio, hi_ch = r_hi, c
             _, z2 = data.z_series(c, onset, t_end)
-            low = min(low, _rolling_rms(z2))
+            r_lo = _rolling_rms(z2) / ref
+            if r_lo < low:
+                low, lo_ch = r_lo, c
     if ratio > thr.get("noise_ratio_high", 2.5):
         f["noise"] = "high"
     elif low < thr.get("noise_ratio_low", 0.2):
         f["noise"] = "low"
     else:
         f["noise"] = "normal"
-    notes["noise"] = (f"rolling scatter of whitened differences: max robust {ratio:.2f}, "
-                      f"min RMS {low if math.isfinite(low) else float('nan'):.2f} (in-control ~1)")
+    notes["noise"] = (f"rolling scatter of residual differences vs pre-incident: max robust {ratio:.2f}"
+                      f"{f' ({hi_ch})' if hi_ch else ''}, min RMS "
+                      f"{low if math.isfinite(low) else float('nan'):.2f}{f' ({lo_ch})' if lo_ch else ''} "
+                      f"(in-control ~1)")
 
     f["load_change"] = "changed" if data.load_changes() else "none"
 
@@ -597,14 +615,40 @@ def _trend(t: np.ndarray, v: np.ndarray, direction: str, thr: Mapping[str, float
     return kind, f"late/early slope ratio {ratio:.2f}"
 
 
+def _trimmed_scale(d: np.ndarray, axis: int | None = None) -> np.ndarray | float:
+    """Scale of first differences ``d`` -> sigma of the underlying series (normal-consistent).
+
+    RMS of the 90 % smallest ``|d|``, divided by the truncated-normal factor and sqrt(2). Unlike the
+    median of ``|d|``, it does not jump by a whole quantisation step on quantised probe data
+    (0.0625 degC LSB at ~1.3 LSB noise), and the largest 10 % (a single glitch) do not dominate.
+    """
+    a = np.sort(np.abs(d), axis=-1 if axis is None else axis)
+    n = a.shape[-1]
+    k = max(1, math.ceil(0.9 * n))
+    q = a[..., :k]
+    return np.sqrt(np.mean(q * q, axis=-1)) / _TRIM_RMS_FACTOR / math.sqrt(2)
+
+
+_TRIM_RMS_FACTOR = math.sqrt(1.0 - 2.0 * 1.6448536269514722 * 0.10313564037537128 / 0.9)
+
+
+def _reference_scatter(data: IncidentData, channel: str, t_end_us: int, min_samples: int = 60) -> float:
+    """Scatter (see :func:`_trimmed_scale`) of z before ``t_end_us`` (1.0 if too few samples)."""
+    _, z = data.z_series(channel, data.t_from_us, t_end_us)
+    if z.size < min_samples:
+        return 1.0
+    ref = float(_trimmed_scale(np.diff(z)))
+    return ref if ref > 0.0 else 1.0
+
+
 def _rolling_noise(z: np.ndarray, win: int = 30) -> float:
     if z.size < 6:
         return 0.0
-    d = np.abs(np.diff(z))
+    d = np.diff(z)
     if d.size <= win:
-        return float(1.4826 * np.median(d) / math.sqrt(2))
+        return float(_trimmed_scale(d))
     sw = np.lib.stride_tricks.sliding_window_view(d, win)[::max(1, win // 3)]
-    return float(np.max(1.4826 * np.median(sw, axis=1) / math.sqrt(2)))
+    return float(np.max(_trimmed_scale(sw, axis=1)))
 
 
 def _rolling_rms(z: np.ndarray, win: int = 30) -> float:
