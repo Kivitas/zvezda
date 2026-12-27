@@ -1,0 +1,11 @@
+[project]
+name = "zvezda"
+version = "0.0.1"
+requires-python = ">=3.12"
+dependencies = ["numpy", "scipy", "pyyaml", "fastapi", "uvicorn", "mcap", "protobuf"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
