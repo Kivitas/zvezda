@@ -50,3 +50,95 @@ requirements:
     text: The MQTT broker rejects anonymous clients; each node has its own credentials and topic ACL
     method: T
     tests: []
+  - id: ZV-FDIR-010
+    text: Mode changes follow the legal transition table; every other transition is refused
+    method: T
+    tests: []
+  - id: ZV-FDIR-011
+    text: Return to NOMINAL is only by ground telecommand, and only with no breach active
+    method: T
+    tests: []
+  - id: ZV-FDIR-012
+    text: A passing self-test leaves BOOT for NOMINAL, and a failing one leaves BOOT for SURVIVAL
+    method: T
+    tests: []
+  - id: ZV-FDIR-013
+    text: A yellow limit raises an L1 warning only, and a red breach must persist (debounce) before it acts
+    method: T
+    tests: []
+  - id: ZV-FDIR-014
+    text: An overcurrent on an unprotected group sheds that group and takes the rig to SAFE
+    method: T
+    tests: []
+  - id: ZV-FDIR-015
+    text: A short power transient shorter than the persistence time is ignored, and a protected bus is never switched off
+    method: T
+    tests: []
+  - id: ZV-FDIR-016
+    text: In SAFE, ground load commands are blocked or clamped to the mode cap
+    method: T
+    tests: []
+  - id: ZV-FDIR-017
+    text: MODE_RECOVER is refused while a limit breach is active
+    method: T
+    tests: []
+  - id: ZV-FDIR-018
+    text: A persisting critical battery temperature takes the rig to SURVIVAL via SAFE, without ground contact
+    method: T
+    tests: []
+  - id: ZV-FDIR-019
+    text: A stuck or non-finite sensor isolates only that source; a node left with no trusted source sheds its heating loads, and a critical node with no trusted source goes to SAFE
+    method: T
+    tests: []
+  - id: ZV-FDIR-020
+    text: Supervisor output is deterministic for the same input, with contiguous sequence numbers
+    method: T
+    tests: []
+  - id: ZV-FDIR-021
+    text: Recovery to NOMINAL is by telecommand only, and only when no breach is active
+    method: T
+    tests: []
+  - id: ZV-FDIR-022
+    text: A breach or critical temperature found during BOOT is acted on when the self-test completes
+    method: T
+    tests: []
+  - id: ZV-FDIR-023
+    text: Readings from alternating temperature sources do not reset each other's breach timers, so a hot source still trips
+    method: T
+    tests: []
+  - id: ZV-FDIR-024
+    text: Onboard range and rate checks flag implausible temperature readings as sensor faults
+    method: T
+    tests: []
+  - id: ZV-FDIR-025
+    text: External (ground) L0 anomaly events are advisory and do not switch off limit protection
+    method: T
+    tests: []
+  - id: ZV-FDIR-026
+    text: Raw load commands cannot bypass telecommand interlocks for heaters, hazardous loads and bus limits
+    method: T
+    tests: []
+  - id: ZV-CMD-010
+    text: Non-hazardous telecommands run immediately and report ACCEPTED, STARTED and COMPLETED
+    method: T
+    tests: []
+  - id: ZV-CMD-011
+    text: Simulation fault inject and clear are applied directly by telecommand
+    method: T
+    tests: []
+  - id: ZV-CMD-012
+    text: In SURVIVAL the telecommand service accepts only MODE_RECOVER
+    method: T
+    tests: []
+  - id: ZV-CMD-013
+    text: Malformed telecommands (unknown command or group, non-finite or negative power, missing or wrong-type arguments) are rejected
+    method: T
+    tests: []
+  - id: ZV-CMD-014
+    text: Telecommand IDs and reports are deterministic for the same inputs
+    method: T
+    tests: []
+  - id: ZV-CMD-015
+    text: An armed non-hazardous telecommand is executed by its tc_id, and an arm that is not executed expires
+    method: T
+    tests: []

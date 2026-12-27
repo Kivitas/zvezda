@@ -4,7 +4,10 @@ ZVEZDA is an open-source miniature spacecraft test rig with a live digital twin.
 surroundings, measures its own heat and power, and compares itself with a physics model. It is meant to
 detect faults early, protect itself without help from the host, and explain afterwards what happened.
 
-Stage 0 and Stage 1 of the plan are in simulation. The rig is not built yet.
+Stage 0 and Stage 1 of the plan are in simulation, with onboard FDIR, post-event autopsy and
+recording. The rig is not built yet.
+
+![Mission Control, live view](ui/screenshots/live.png)
 
 ## Honest framing
 
@@ -19,30 +22,64 @@ Stage 0 and Stage 1 of the plan are in simulation. The rig is not built yet.
 
 ## Status
 
-**Stage 0 to 1: simulation.** The foundations (message contracts, requirements, traceability, CI) and the
-thermal and power vertical slice run in simulation with no hardware. Hardware stages are planned, not
-started. See [docs/plan.md](docs/plan.md) for the full plan and stage ladder.
+**Stage 0–1 complete in simulation (plus FDIR, autopsy, recording).** The foundations (message contracts,
+requirements, traceability, CI), the thermal and power vertical slice, the onboard fault supervisor, the
+autopsy service and the run recorder all run in simulation with no hardware. Hardware stages are planned,
+not started. See [docs/plan.md](docs/plan.md) for the full plan and stage ladder.
+
+## Architecture at a glance
+
+Data flows left to right. Each stage is a module in `core/zvezda`.
+
+1. **Plant** (`sim/`): simulated thermal and power world, with injectable faults and scenarios.
+2. **Onboard supervisor and TC** (`fdir/`, `tc/`): limit checks, plausibility checks, mode machine,
+   load interlocks and telecommands. Runs without the host.
+3. **Twin** (`twin/`): thermal network and power model that predicts what the rig should read.
+4. **Anomaly** (`anomaly/`): detectors on the twin residuals.
+5. **Correlator** (`anomaly/correlator.py`): groups detections into incidents.
+6. **Autopsy** (`autopsy/`): ranks likely causes and writes a report that cites its evidence.
+7. **Recorder and API** (`record/`, `api/`): writes MCAP recordings and serves HTTP and WebSocket to the UI.
 
 ## Quick start
 
 Requirements: Python 3.12 or newer, Node 22 for the UI, and GNU make. Docker is optional.
+Install the core package once with `python3 -m pip install -e "core[dev]"`, and the UI packages with
+`cd ui && npm install`.
 
 ```sh
-# Run the test suite
-cd core && python -m pytest
-# or, from the repository root
-make test
-
-# Start the simulation (placeholder: prints the two commands for now)
+# Start the core API (http://localhost:8000) and the Mission Control UI (http://localhost:5173)
 make sim
-#   terminal 1:  make core   (API on http://localhost:8000)
-#   terminal 2:  make ui     (UI on http://localhost:5173)
+# then open http://localhost:5173 in a browser; Ctrl-C stops both
 
-# Regenerate the requirements traceability matrix
+# Headless: run the CFS-1 scenario and write a recording and incident reports to recordings/tmp/
+make cfs1
+
+# Headless: replay that recording and check the outputs are bit-identical (ZV-SYS-003)
+make replay
+
+# Tests
+make test        # pytest in core/
+make test-ui     # vitest in ui/
+
+# Lint and regenerate the requirements traceability matrix
+make lint
 make trace
 ```
 
-The UI and the simulation runner are not complete yet, so `make sim` is a placeholder.
+`make core` and `make ui` start the two servers separately, in two terminals, if you prefer.
+
+### Environment variables for the core API
+
+Read by `core/zvezda/api/app.py` when the server starts:
+
+| Variable | Meaning |
+|---|---|
+| `ZVEZDA_AUTOSTART` | Scenario to start on launch. Default `nominal`; set it empty to start none. |
+| `ZVEZDA_SHORT_WARMUP` | `1` uses a 5-minute detector warm-up instead of 30 minutes. Default `0`. |
+| `ZVEZDA_RECORD` | `0` turns recording off. Default records each run to `recordings/tmp/<run_id>.mcap`. |
+| `ZVEZDA_SPEED` | Initial simulation speed. Default `1` (real time). |
+
+Example: `ZVEZDA_SHORT_WARMUP=1 ZVEZDA_SPEED=10 make sim`.
 
 To start the broker, the core API and the UI with Docker, see `docker-compose.yml`. The MQTT broker needs a
 password file first; see [deploy/mosquitto/README.md](deploy/mosquitto/README.md).

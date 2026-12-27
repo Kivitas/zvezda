@@ -9,6 +9,7 @@ dev = ["pytest", "ruff", "grpcio-tools", "httpx"]
 
 [tool.ruff]
 line-length = 110
+extend-exclude = ["**/ccsds/pb"]   # generated protobuf code (gen_proto.sh)
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
