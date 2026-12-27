@@ -7,7 +7,7 @@ thermal: config/thermal/lab_rig.yaml
 # Physical ARM switch at boot (the heater gate is ANDed with it). The real rig's default is off;
 # the emulator starts with it on so that heater telecommands can be tried.
 arm_switch: true
-thermal_fuse_c: 110.0      # series fuse on the heated plate: opens for good above this
+thermal_fuse_c: 102.0      # TF1 on the heated plate (hardware/heater_board, 102 C rated): opens for good above this
 heater_max_w: 5.0          # firmware clamp (config/hw/node1.yaml heater.max_w)
 
 probes:                    # DS18B20-like
@@ -24,7 +24,7 @@ power:                     # INA226-like
   period_s: 0.5
   sigma_w: 0.01
   voltage_sigma_v: 0.002
-  rails_v: {bus_5v: 5.0, bus_3v3: 3.3, heater_1: 7.4, payload: 5.0}
+  rails_v: {bus_5v: 5.0, bus_3v3: 3.3, heater_1: 12.0, payload: 5.0}
 
 clock:                     # the node's free-running microsecond clock
   offset_us: 3000000       # reading when the node boots

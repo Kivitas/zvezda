@@ -19,9 +19,16 @@ thermal:
 plausibility:                  # onboard L0 checks per (node, source); works with ground disconnected
   range_c: [-100.0, 150.0]     # outside = sensor fault (DS18B20 range is -55..125 degC)
   max_rate_c_per_s: 10.0       # |dT/dt| between two samples of one source above this = sensor fault
-  stuck_s: 30.0                # reading unchanged (|dT| <= stuck_eps_c) for this long ...
-  stuck_min_samples: 10        # ... and at least this many samples = stuck sensor
-  stuck_eps_c: 0.0             # 0 = bit-identical (real probes have noise + 0.0625 degC LSB)
+  # Stuck = in-range reading unchanged (|dT| <= stuck_eps_c) for stuck_s AND >= stuck_min_samples.
+  # A healthy DS18B20 (0.0625 degC LSB, noise below 1 LSB) on a quiet bench can repeat one value
+  # for minutes, so a short window false-isolates good probes (on panel_pz that sheds the heater).
+  # 300 s bounds what a frozen probe can hide: the worst case is the 5 W heater clamp into the
+  # 150 J/K panel_pz plate with no losses, 0.033 degC/s, so <= 10 degC in 300 s, far from the
+  # 90 degC red limit from bench temperatures (and the 80 degC bimetal / 102 degC fuse remain).
+  # eps 0 is the strictest "unchanged"; any eps > 0 only makes quiet probes look stuck sooner.
+  stuck_s: 300.0
+  stuck_min_samples: 30
+  stuck_eps_c: 0.0
 power:
   margin_w: 0.5                # overcurrent: measured > commanded + margin ...
   persist_s: 2.0               # ... continuously for this long

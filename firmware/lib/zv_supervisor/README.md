@@ -76,8 +76,12 @@ Rules implemented (all thresholds come from the generated config):
   - Hysteresis is `hysteresis_c`.
   - A breach on ANY trusted source trips.
   - Red goes to SAFE. Critical goes to SURVIVAL through SAFE, or straight from BOOT.
+- **Power-up:** `zv_init` starts every group at `min(nominal, BOOT cap)` and emits the BOOT-cap
+  LoadCommands (heater off) before the self-test. Non-switchable groups (`switchable: false` in
+  the thermal config) are generated as protected and uncapped (`docs/modes.md`).
 - **Onboard plausibility:** non-finite values, range, rate and stuck (`stuck_s` and
-  `stuck_min_samples`) checks. A failure isolates one source (`FDIR_ISOLATE`, `detail` =
+  `stuck_min_samples`) checks. Out-of-range samples are neither the rate reference nor part of
+  a stuck run. A failure isolates one source (`FDIR_ISOLATE`, `detail` =
   `zv_cause_t`) and moves NOMINAL to DEGRADED.
 - **Blind nodes:** a node is blind when all of its seen sources are isolated. The supervisor
   then sheds every non-protected group that heats it and blocks increases on those groups. A

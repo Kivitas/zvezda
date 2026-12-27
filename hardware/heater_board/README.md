@@ -7,9 +7,9 @@ wiring for the ESP32-S3 node `node1`. GPIOs follow `config/hw/node1.yaml` and `f
 There is **no KiCad schematic or PCB yet**: both still have to be drawn from [netlist.md](netlist.md).
 Parts are listed in [bom.csv](bom.csv); the build and test procedure is [../bringup.md](../bringup.md).
 
-> **Before powering the heater:** `config/hw/node1.yaml` still says `supply_v: 7.4`,
-> `resistance_ohm: 10.0`. This board is 12 V into 20 ohm. Set `supply_v: 12.0` and the measured
-> effective resistance (about 20.3), then regenerate and reflash (see "Duty and watts").
+> **Before powering the heater:** `config/hw/node1.yaml` has `supply_v: 12.0` and the *nominal*
+> `resistance_ohm: 20.0`. Replace it with the measured effective resistance (about 20.3), then
+> regenerate and reflash (see "Duty and watts").
 
 ## Block diagram
 
@@ -142,10 +142,9 @@ shunt, wiring, MOSFET, about 0.3 ohm) lowers heater power to about `D * 6.97 W`.
 the supply adds +/-2 %. So measure: set `resistance_ohm = V_set^2 / P_at_100%`, where P is derived from
 a low-duty INA226 or DMM reading (`P / D`). `V_set` is the value written in `supply_v`.
 
-**If the YAML is left at 7.4 V / 10 ohm** on this hardware, the node computes full scale as 5.48 W and
-delivers about 1.27 times each command (6.4 W at a 5 W command), which the 0.5 W overcurrent check
-should catch by sending the rig to SAFE. `config/hw/virtual_rig.yaml` (`rails_v.heater_1: 7.4`) should
-be changed to match.
+With the nominal 20 ohm in the YAML the node computes full scale as 7.2 W, so the 5 W clamp is a
+69.4 % duty (711/1024) and delivers about 4.9 W into the real ~20.3 ohm chain. `config/hw/virtual_rig.yaml`
+uses `rails_v.heater_1: 12.0` to match.
 
 ### MOSFET Q1: AO3400A (30 V, SOT-23)
 Datasheet (AOS): Vgs(th) 0.65 / 1.05 / 1.45 V; Rds(on) max 48 mohm at Vgs = 2.5 V; Qg 6 nC at 4.5 V.
@@ -195,8 +194,9 @@ unmetered, taken before the shunt: R19 18 ohm (1.39 W, `payload`, nominal 1.5 W)
 (0.76 W, MCU position, `bus_3v3` nominal 0.8 W). All 5 W parts. The twin applies those nominal loads
 whether or not the resistors exist, so fit R19/R20 or expect residuals on those nodes.
 
-**Known conflict:** this board cannot switch the 5 V loads, but the supervisor's SAFE mode caps
-`bus_5v` at 1.0 W. See "Open items".
+This board cannot switch the 5 V loads, so `lab_rig.yaml` marks `bus_5v` `switchable: false`: the
+supervisor never caps or sheds it (SAFE leaves it at 2.0 W) and an overcurrent on it goes to SAFE
+(`docs/modes.md`, "Non-switchable load groups").
 
 ### Grounding
 One star point at J1 negative. Run Q1's source to it with its own wire so heater current does not flow
@@ -222,16 +222,13 @@ assumed inductance, so fit D3.
 
 ## Open items
 
-1. **Heater supply mismatch** (above): `node1.yaml` and `virtual_rig.yaml` say 7.4 V.
-2. **SAFE mode versus the 5 V loads.** Run against the Python supervisor with `lab_rig.yaml`: after host
-   loss it commands `bus_5v` to 1.0 W; with 2.06 W still measured it raises `FDIR_OVERCURRENT` 2 s later
-   and sheds `bus_5v` to 0 W. The C port was not run. Options: a load switch on `bus_5v` with a new GPIO
-   (firmware change), or a config change to the SAFE cap. Shrinking the load to under 1.5 W avoids the
-   trip but leaves a standing power residual against the 2.0 W nominal.
-3. **Stuck-sensor false alarms.** `stuck_s: 30`, `stuck_eps_c: 0` with 0.0625 C resolution: on a quiet
-   bench a good DS18B20 may repeat one value for 30 s, which would isolate it (and `panel_pz` isolation
-   sheds the heater). Check on real probes during bring-up.
-4. `virtual_rig.yaml` models a 110 C thermal fuse; this design uses 102 C.
+1. **Heater resistance:** `node1.yaml` is now 12 V / 20 ohm nominal; the measured value must replace it.
+2. **SAFE mode versus the 5 V loads:** resolved by `switchable: false` on `bus_5v` (see "5 V loads");
+   checked on the Python and C supervisors. A load switch with a new GPIO would allow a real SAFE cap.
+3. **Stuck-sensor false alarms:** `stuck_s` is now 300 s (30 samples min, `stuck_eps_c: 0`); see the
+   rationale in `config/fdir/supervisor.yaml`. Still check on real probes during bring-up: a probe that
+   repeats one value for 5 min on a quiet bench would be isolated (fail-safe: heater shed).
+4. `virtual_rig.yaml` now models the 102 C thermal fuse of this design.
 5. Plate mass: the twin gives `panel_pz` 150 J/K, about a 200 x 200 x 1.5 mm aluminium plate. A 4 mm
    plate is about 390 J/K. Calibration will fit it, but the uncalibrated twin would be off.
 6. Battery emulator (series resistor, electronic load) from plan section 14 is not part of this board.

@@ -130,7 +130,9 @@ def build(thermal_path: Path, rules_path: Path, modes_path: Path) -> str:
     iso = rules.get("isolation") or {}
     cmd = rules.get("commands") or {}
     safe_nodes = set(iso.get("safe_nodes", ()))
-    protected = set(pw["protected_groups"])
+    # non-switchable groups (SpacecraftLimits.fixed_groups): protected and never capped
+    fixed = {g for g in groups if groups_cfg[g].get("switchable", True) is False}
+    protected = set(pw["protected_groups"]) | fixed
     heater = set(cmd.get("heater_groups", ()))
     ext_mask = 0
     for code in iso.get("codes", ()):
@@ -148,7 +150,7 @@ def build(thermal_path: Path, rules_path: Path, modes_path: Path) -> str:
         lim, vals = 0, []
         for i, g in enumerate(groups):
             v = caps.get(g, entry.get("default"))
-            if v is None:
+            if v is None or g in fixed:
                 vals.append("0.0")
             else:
                 lim |= 1 << i

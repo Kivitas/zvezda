@@ -89,7 +89,8 @@ class HilGround(GroundSegment):
         self.autopsy = AutopsyService(config, meta=meta)
         self.warmup_s = max(warmup_seconds(self.anomaly.config_for(ch)) for ch in cfg)
         self.nonfinite = 0
-        self.policy = LoadPolicy.from_yaml()
+        # mode caps as the node applies them (non-switchable groups are never capped)
+        self.policy = LoadPolicy.from_yaml(fixed=SpacecraftLimits.from_yaml(config).fixed_groups)
         self._bad_run: dict[tuple[str, str], int] = {}
         self._tolerate_loss()
 
@@ -159,7 +160,7 @@ class SupervisorMirror:
         """``send(tc_id, payload)`` publishes a TC packet to the node."""
         self.send = send
         self.limits = SpacecraftLimits.from_yaml(config)
-        self.policy = LoadPolicy.from_yaml()
+        self.policy = LoadPolicy.from_yaml(fixed=self.limits.fixed_groups)
         self.rules = load_yaml(FDIR_CONFIG_DIR / "supervisor.yaml")
         self.mode = Mode.BOOT
         self.commanded = dict(self.limits.nominal_w)

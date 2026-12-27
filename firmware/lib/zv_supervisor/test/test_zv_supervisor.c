@@ -59,16 +59,24 @@ static const zv_out_t *find(zv_out_kind_t k, int code, uint8_t group) {
 
 static void test_boot(void) {
   zv_supervisor_t *s = fresh(0, true);
+  int i;
   CHECK(zv_mode(s) == ZV_NOMINAL);
-  CHECK(out.n == 1 && out.items[0].kind == ZV_OUT_MODE_CHANGE && out.items[0].from_mode == ZV_BOOT &&
-        out.items[0].to_mode == ZV_NOMINAL && out.items[0].code == ZV_EV_SELF_TEST);
-  CHECK(zv_commanded_w(s, B5) == 2.0f && zv_commanded_w(s, PAYLOAD) == 1.5f);
+  /* power-up: the BOOT caps are commanded first (heater_1 and payload off), then the self-test */
+  CHECK(out.n == 3 && out.items[2].kind == ZV_OUT_MODE_CHANGE && out.items[2].from_mode == ZV_BOOT &&
+        out.items[2].to_mode == ZV_NOMINAL && out.items[2].code == ZV_EV_SELF_TEST);
+  for (i = 0; i < 2; i++) CHECK(out.items[i].kind == ZV_OUT_LOAD_CMD && out.items[i].value == 0.0f);
+  CHECK(find(ZV_OUT_LOAD_CMD, -1, HEATER) && find(ZV_OUT_LOAD_CMD, -1, PAYLOAD));
+  CHECK(count(ZV_OUT_EVENT, -1) == 0);
+  CHECK(zv_commanded_w(s, HEATER) == 0.0f && zv_commanded_w(s, PAYLOAD) == 0.0f);
+  CHECK(zv_commanded_w(s, B5) == 2.0f && zv_commanded_w(s, B33) == 0.8f);
+  CHECK(zv_request_load(s, PAYLOAD, 1.5f, true, 0, &out));   /* start-up load after the self-test */
 
-  s = fresh(0, false);   /* failed self-test -> SURVIVAL, everything but bus_3v3 off */
+  s = fresh(0, false);   /* failed self-test -> SURVIVAL: switchable loads but bus_3v3 off */
   CHECK(zv_mode(s) == ZV_SURVIVAL);
-  CHECK(zv_commanded_w(s, B5) == 0.0f && zv_commanded_w(s, PAYLOAD) == 0.0f);
+  CHECK(zv_commanded_w(s, HEATER) == 0.0f && zv_commanded_w(s, PAYLOAD) == 0.0f);
   CHECK(zv_commanded_w(s, B33) == 0.8f);
-  CHECK(count(ZV_OUT_EVENT, ZV_EV_LOAD_SHED) == 2);
+  CHECK(zv_commanded_w(s, B5) == 2.0f);   /* lab rig: bus_5v is not switchable */
+  CHECK(count(ZV_OUT_EVENT, ZV_EV_LOAD_SHED) == 0);   /* nothing was on at power-up */
   CHECK(zv_recover(s, 1 * S, &out) == ZV_RECOVER_OK && zv_mode(s) == ZV_NOMINAL);
 }
 
@@ -130,7 +138,7 @@ static void test_host_lost(void) {
   zv_tick(s, 6 * S + 1, &out);
   CHECK(zv_mode(s) == ZV_SAFE && zv_host_lost(s));
   CHECK(out.items[0].code == ZV_EV_HOST_LOST && out.items[1].kind == ZV_OUT_MODE_CHANGE);
-  CHECK(zv_commanded_w(s, B5) == 1.0f && zv_commanded_w(s, PAYLOAD) == 0.0f);
+  CHECK(zv_commanded_w(s, B5) == 2.0f && zv_commanded_w(s, PAYLOAD) == 0.0f);   /* bus_5v fixed */
   zv_on_heartbeat(s, 7 * S, &out);
   CHECK(!zv_host_lost(s) && zv_mode(s) == ZV_SAFE);   /* SAFE is left only by MODE_RECOVER */
   CHECK(zv_recover(s, 7 * S, &out) == ZV_RECOVER_OK);
@@ -153,7 +161,11 @@ static void test_critical_in_boot(void) {
   memcpy(&cfg, &zv_config_default, sizeof cfg);
   cfg.self_test_auto = false;
   zv_outbuf_clear(&out);
-  CHECK(zv_init_cfg(s, &cfg, 0, true, &out) == 0 && zv_mode(s) == ZV_BOOT && out.n == 0);
+  CHECK(zv_init_cfg(s, &cfg, 0, true, &out) == 0 && zv_mode(s) == ZV_BOOT);
+  /* only the BOOT caps (heater_1, payload off), no mode change */
+  CHECK(out.n == 2 && count(ZV_OUT_LOAD_CMD, -1) == 2 && zv_commanded_w(s, HEATER) == 0.0f);
+  CHECK(!zv_request_load(s, PAYLOAD, 1.5f, true, 0, &out));   /* BOOT cap 0 W */
+  CHECK(!zv_request_load(s, HEATER, 1.0f, true, 0, &out));
   zv_on_thermal(s, FPGA, 0, 86.0f, 1 * S, &out);   /* red in BOOT: latched, no SAFE from BOOT */
   CHECK(zv_mode(s) == ZV_BOOT);
   CHECK(zv_recover(s, 1 * S, &out) == ZV_RECOVER_BOOT);
@@ -177,24 +189,53 @@ static void test_plausibility_and_blind(void) {
   CHECK(zv_is_isolated(s, FPGA, 1) && !zv_is_blind(s, FPGA) && zv_mode(s) == ZV_DEGRADED);
   CHECK(out.items[0].code == ZV_EV_ISOLATE && out.items[0].action == ZV_ACT_ISOLATE &&
         out.items[0].detail == ZV_CAUSE_NONFINITE && out.items[0].source == 1);
-  /* rate spike on the last source -> blind: shed bus_5v (heats fpga), keep protected bus_3v3 */
+  /* rate spike on the last source -> blind. Its heating groups are bus_3v3 (protected) and
+   * bus_5v (not switchable on the lab rig): nothing to shed, both stay on */
   zv_outbuf_clear(&out);
   zv_on_thermal(s, FPGA, 0, 70.0f, 3 * S, &out);
   CHECK(zv_is_blind(s, FPGA));
   CHECK(out.items[0].action == ZV_ACT_SHED && out.items[0].detail == ZV_CAUSE_RATE);
-  CHECK(zv_commanded_w(s, B5) == 0.0f && zv_commanded_w(s, B33) == 0.8f);
-  CHECK(!zv_request_load(s, B5, 1.0f, true, 3 * S, &out));
+  CHECK(count(ZV_OUT_EVENT, ZV_EV_LOAD_SHED) == 0);
+  CHECK(zv_commanded_w(s, B5) == 2.0f && zv_commanded_w(s, B33) == 0.8f);
+  CHECK(!zv_request_load(s, B5, 2.5f, true, 3 * S, &out));
   CHECK(out.items[out.n - 1].detail == ZV_BLOCK_BLIND);
   CHECK(zv_recover(s, 4 * S, &out) == ZV_RECOVER_OK && !zv_is_blind(s, FPGA));
-  CHECK(zv_request_load(s, B5, 2.0f, true, 4 * S, &out));
+  CHECK(zv_request_load(s, B5, 2.5f, true, 4 * S, &out));
 
-  /* stuck: 10 identical samples over 30 s */
+  /* stuck: identical in-range samples for stuck_s (300 s) at 1 Hz */
   s = fresh(0, true);
-  for (i = 0; i <= 30; i++) {
+  for (i = 0; i <= 300; i++) {
     zv_on_heartbeat(s, (uint64_t)i * S, &out);
     zv_on_thermal(s, ZV_NODE_RADIO, 0, 30.0f, (uint64_t)i * S, &out);
-    CHECK(zv_is_isolated(s, ZV_NODE_RADIO, 0) == (i == 30));
+    CHECK(zv_is_isolated(s, ZV_NODE_RADIO, 0) == (i == 300));
   }
+  /* a quiet but healthy probe toggling one LSB is never stuck */
+  s = fresh(0, true);
+  for (i = 0; i <= 900; i++) {
+    zv_on_heartbeat(s, (uint64_t)i * S, &out);
+    zv_on_thermal(s, ZV_NODE_RADIO, 0, (i % 120) ? 30.0f : 30.0625f, (uint64_t)i * S, &out);
+  }
+  CHECK(!zv_is_isolated(s, ZV_NODE_RADIO, 0));
+  /* out-of-range samples neither count towards a stuck run nor become the rate reference:
+   * after MODE_RECOVER the first good sample is not a "jump" from 200 C */
+  s = fresh(0, true);
+  zv_on_thermal(s, ZV_NODE_RADIO, 0, 30.0f, 1 * S, &out);
+  zv_on_thermal(s, ZV_NODE_RADIO, 0, 200.0f, 2 * S, &out);
+  CHECK(zv_is_blind(s, ZV_NODE_RADIO) && zv_mode(s) == ZV_DEGRADED);
+  zv_on_heartbeat(s, 3 * S, &out);
+  CHECK(zv_recover(s, 3 * S, &out) == ZV_RECOVER_OK);
+  zv_outbuf_clear(&out);
+  zv_on_thermal(s, ZV_NODE_RADIO, 0, 30.0625f, 4 * S, &out);
+  CHECK(!zv_is_isolated(s, ZV_NODE_RADIO, 0) && zv_mode(s) == ZV_NOMINAL && out.n == 0);
+  /* ... the same on a safe node: no second SAFE after recovery */
+  s = fresh(0, true);
+  zv_on_thermal(s, BATT, 0, 25.0f, 1 * S, &out);
+  zv_on_thermal(s, BATT, 0, 200.0f, 2 * S, &out);
+  CHECK(zv_mode(s) == ZV_SAFE);
+  zv_on_heartbeat(s, 3 * S, &out);
+  CHECK(zv_recover(s, 3 * S, &out) == ZV_RECOVER_OK);
+  zv_on_thermal(s, BATT, 0, 25.0f, 4 * S, &out);
+  CHECK(zv_mode(s) == ZV_NOMINAL && !zv_is_blind(s, BATT));
   /* range: blind safe node (battery) -> SAFE */
   s = fresh(0, true);
   zv_on_thermal(s, BATT, 0, 200.0f, 1 * S, &out);
@@ -220,6 +261,25 @@ static void test_overcurrent(void) {
   CHECK(zv_recover(s, 3 * S, &out) == ZV_RECOVER_OK && !zv_is_faulted(s, PAYLOAD));
 }
 
+/* SAFE must not command bus_5v below what the board draws (2.06 W, no switch): no false
+ * FDIR_OVERCURRENT 2 s after SAFE. A real 5 V overcurrent still goes SAFE, without shedding. */
+static void test_safe_with_unswitchable_5v(void) {
+  zv_supervisor_t *s = fresh(0, true);
+  int i;
+  zv_on_heartbeat(s, 0, &out);
+  zv_tick(s, 6 * S, &out);   /* host lost -> SAFE */
+  CHECK(zv_mode(s) == ZV_SAFE && zv_commanded_w(s, B5) == 2.0f);
+  zv_outbuf_clear(&out);
+  for (i = 0; i < 10; i++) zv_on_power(s, B5, 2.06f, (uint64_t)(6 + i) * S, &out);
+  CHECK(count(ZV_OUT_EVENT, ZV_EV_OVERCURRENT) == 0 && !zv_is_faulted(s, B5));
+  s = fresh(0, true);
+  zv_on_heartbeat(s, 0, &out);
+  zv_outbuf_clear(&out);
+  for (i = 0; i <= 2; i++) zv_on_power(s, B5, 3.0f, (uint64_t)i * S, &out);
+  CHECK(zv_mode(s) == ZV_SAFE && !zv_is_faulted(s, B5) && zv_commanded_w(s, B5) == 2.0f);
+  CHECK(find(ZV_OUT_EVENT, ZV_EV_OVERCURRENT, B5)->action == ZV_ACT_SAFE);
+}
+
 static void test_interlocks_and_caps(void) {
   zv_supervisor_t *s = fresh(0, true);
   CHECK(!zv_request_load(s, HEATER, 1.0f, false, 0, &out));           /* raw heater increase */
@@ -237,9 +297,8 @@ static void test_interlocks_and_caps(void) {
   zv_tick(s, 10 * S, &out);                                            /* host lost -> SAFE */
   CHECK(zv_mode(s) == ZV_SAFE);
   zv_outbuf_clear(&out);
-  CHECK(!zv_request_load(s, B5, 2.0f, true, 10 * S, &out));            /* SAFE cap 1.0: clamped */
-  CHECK(out.n == 2 && out.items[0].action == ZV_ACT_CLAMPED && out.items[1].kind == ZV_OUT_LOAD_CMD &&
-        out.items[1].value == 1.0f);
+  CHECK(zv_request_load(s, B5, 2.0f, true, 10 * S, &out));   /* bus_5v not switchable: never capped */
+  CHECK(out.n == 1 && out.items[0].kind == ZV_OUT_LOAD_CMD && out.items[0].value == 2.0f);
   CHECK(!zv_request_load(s, PAYLOAD, 1.0f, true, 10 * S, &out));       /* cap 0: blocked */
   CHECK(zv_request_load(s, B33, 1.0f, true, 10 * S, &out));            /* unrestricted */
 }
@@ -269,6 +328,7 @@ int main(void) {
   test_plausibility_and_blind();
   test_overcurrent();
   test_interlocks_and_caps();
+  test_safe_with_unswitchable_5v();
   test_outbuf_and_names();
   printf("zv_supervisor: %d checks, %d failed; sizeof(state) = %u bytes, sizeof(zv_outbuf_t) = %u bytes\n",
          g_checks, g_fail, (unsigned)zv_sizeof(), (unsigned)sizeof(zv_outbuf_t));

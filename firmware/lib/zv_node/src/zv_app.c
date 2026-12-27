@@ -183,10 +183,12 @@ int zv_app_start(zv_app_t *a, uint64_t t_us, bool self_test_ok) {
   a->started = true;
   a->load_cmd_w = 0.0f;
   drain(a, &out);
-  /* Publish the start-up loads (the ground twin follows LoadCommands), like the virtual rig. */
+  /* The supervisor powers up at the BOOT caps (heaters off). After the self-test, command
+   * the start-up (nominal) loads, exactly like the virtual rig; heater_1's nominal is 0 W. */
+  const zv_config_t *cfg = zv_config(sup(a));
   for (uint8_t g = 0; g < ZV_HW_N_GROUPS; g++) {
     zv_outbuf_t o = {0};
-    (void)zv_request_load(sup(a), g, zv_commanded_w(sup(a), g), true, a->t_sup_us, &o);
+    (void)zv_request_load(sup(a), g, (float)cfg->nominal_w[g], true, a->t_sup_us, &o);
     drain(a, &o);
   }
   return 0;

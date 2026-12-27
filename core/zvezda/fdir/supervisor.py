@@ -73,7 +73,8 @@ class Supervisor(Stage):
                  kind: SourceKind = SourceKind.SIM, self_test_ok: bool = True) -> None:
         self.limits = limits
         self.rules = rules
-        self.policy = policy
+        # non-switchable groups (``switchable: false`` in the thermal config) are never capped
+        self.policy = policy.with_fixed(policy.fixed | limits.fixed_groups)
         self.kind = kind
         self.self_test_ok = self_test_ok
         self.reset()
@@ -89,7 +90,10 @@ class Supervisor(Stage):
     def reset(self) -> None:
         self._emit = Emitter(SOURCE_ID, self.kind)
         self.machine = ModeMachine(self._emit)
-        self.commanded: dict[str, float] = dict(self.limits.nominal_w)
+        # Power-up state = BOOT caps: heaters and other capped loads start OFF. Start-up loads
+        # are switched on explicitly (authorised command_load) once the self-test has passed.
+        self.commanded: dict[str, float] = {
+            g: min(w, self.policy.cap_w(Mode.BOOT, g)) for g, w in self.limits.nominal_w.items()}
         # "thermal.<node>" = node has no trusted source (blind) or "power.<g>" isolated;
         # "thermal.<node>@<source>" = that one source is isolated.
         self.isolated: set[str] = set()
@@ -104,6 +108,10 @@ class Supervisor(Stage):
     # ---------------------------------------------------------------- config
     def _cfg(self, section: str, key: str, default: Any) -> Any:
         return (self.rules.get(section) or {}).get(key, default)
+
+    def _protected(self) -> set[str]:
+        """Groups never switched off by FDIR: ``power.protected_groups`` + non-switchable groups."""
+        return set(self.rules["power"]["protected_groups"]) | self.limits.fixed_groups
 
     # ---------------------------------------------------------------- queries
     @property
@@ -194,6 +202,8 @@ class Supervisor(Stage):
         if first:
             if hb["require_from_boot"]:
                 self._heartbeat_us = t
+            if self.mode is Mode.BOOT:   # power-up: command the BOOT caps (heaters off) explicitly
+                out += self._apply_policy(t)
             if self.rules["self_test"]["auto"]:
                 out += self.run_self_test(self.self_test_ok, t)
         if (not self.host_lost and self._heartbeat_us is not None
@@ -288,7 +298,8 @@ class Supervisor(Stage):
             return "non-finite reading"
         lo, hi = self._cfg("plausibility", "range_c", (-100.0, 150.0))
         cause = ""
-        if not lo <= v <= hi:
+        in_range = lo <= v <= hi
+        if not in_range:
             cause = f"PLAUS_RANGE {v:.1f} C outside [{lo:g}, {hi:g}]"
         max_rate = float(self._cfg("plausibility", "max_rate_c_per_s", 10.0))
         if not cause and st.last_us is not None and t > st.last_us and math.isfinite(st.last_c):
@@ -296,7 +307,9 @@ class Supervisor(Stage):
             if rate > max_rate:
                 cause = f"PLAUS_RATE {rate:.1f} C/s > {max_rate:g}"
         eps = float(self._cfg("plausibility", "stuck_eps_c", 0.0))
-        if st.const_since_us is None or not abs(v - st.const_c) <= eps:
+        if not in_range:
+            pass   # an out-of-range sample neither counts towards nor resets a stuck run
+        elif st.const_since_us is None or not abs(v - st.const_c) <= eps:
             st.const_c, st.const_since_us, st.const_n = v, t, 1
         else:
             st.const_n += 1
@@ -317,7 +330,9 @@ class Supervisor(Stage):
         v = float(r.temp_c)
         prev_us = st.last_us
         cause = self._plausibility(t, st, v)
-        if math.isfinite(v):
+        # an out-of-range sample is not a reference for the next rate check (it would make the
+        # first good sample after recovery look like a jump) nor a temperature for hot_nodes()
+        if math.isfinite(v) and not cause.startswith("PLAUS_RANGE"):
             st.last_c, st.last_us = v, t
         if cause:
             out += self._isolate_source(t, r.node, source, cause)
@@ -384,7 +399,7 @@ class Supervisor(Stage):
             return []
         s.tripped = True
         channel = f"power.{group}"
-        protected = group in cfg["protected_groups"]
+        protected = group in self._protected()
         out = [self._event(t, "FDIR_OVERCURRENT", Severity.HIGH, channel,
                            f"{group} draws {r.power_w:.2f} W, commanded {self.commanded[group]:.2f} W",
                            "L2", r.power_w, limit, "safe" if protected else "shed")]
@@ -446,7 +461,7 @@ class Supervisor(Stage):
                                f"{channel} isolated ({cause}); no valid source on a critical node",
                                "L1", 0.0, 0.0, "safe")]
             return out + self._go_safe(t, f"no valid temperature on {node}")
-        protected = set(self.rules["power"]["protected_groups"])
+        protected = self._protected()
         groups = [g for g in self.heating_groups(node) if g not in protected]
         kept = [g for g in self.heating_groups(node) if g in protected]
         msg = f"{channel} isolated ({cause}); no valid source: shed {', '.join(groups) or 'nothing'}"

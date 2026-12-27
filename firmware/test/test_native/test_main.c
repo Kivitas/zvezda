@@ -337,6 +337,35 @@ static void test_retransmitted_tc_runs_once(void) {
   TEST_ASSERT_EQUAL_INT(before, n_published);
 }
 
+/* Power-up: heater off, start-up loads at nominal; 5 W clamp = 69 % duty at 12 V / 20 ohm. */
+static void test_power_up_state_and_heater_scale(void) {
+  boot();
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, zv_commanded_w(sv(), ZV_HW_HEATER_GROUP));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, heater());
+  TEST_ASSERT_EQUAL_FLOAT(1.5f, zv_commanded_w(sv(), zv_group_index(sv(), "payload")));
+  TEST_ASSERT_EQUAL_FLOAT(2.0f, zv_commanded_w(sv(), zv_group_index(sv(), "bus_5v")));
+  TEST_ASSERT_EQUAL_FLOAT(7.2f, ZV_HW_HEATER_FULL_W);
+  TEST_ASSERT_EQUAL_UINT32(711, zv_heater_duty(5.0f, ZV_HW_HEATER_FULL_W, ZV_HW_HEATER_MAX_W, 1024));
+  TEST_ASSERT_EQUAL_UINT32(711, zv_heater_duty(7.0f, ZV_HW_HEATER_FULL_W, ZV_HW_HEATER_MAX_W, 1024));
+}
+
+/* SAFE leaves the unswitchable 5 V loads alone: their 2.06 W is not an overcurrent. */
+static void test_safe_no_false_5v_overcurrent(void) {
+  unsigned ina5 = 0;
+  uint8_t g5 = zv_group_index(sv(), "bus_5v");
+  boot();
+  while (ina5 < ZV_HW_N_INA && zv_hw_ina[ina5].group != g5) ina5++;
+  TEST_ASSERT_LESS_THAN_UINT(ZV_HW_N_INA, ina5);
+  for (int i = 0; i < 7; i++) run_second(22.0f, false, true); /* host lost -> SAFE */
+  TEST_ASSERT_EQUAL_INT(ZV_SAFE, zv_mode(sv()));
+  for (int i = 0; i < 6; i++) {
+    run_second(22.0f, false, true);
+    zv_app_on_power(&app, ina5, 5.0f, 0.412f, now);
+  }
+  TEST_ASSERT_FALSE(zv_is_faulted(sv(), g5));
+  TEST_ASSERT_EQUAL_FLOAT(2.0f, zv_commanded_w(sv(), g5));
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_crc16_check_value);
@@ -354,5 +383,7 @@ int main(void) {
   RUN_TEST(test_probe_read_retries_once);
   RUN_TEST(test_overtemperature_stops_heater_and_recover);
   RUN_TEST(test_retransmitted_tc_runs_once);
+  RUN_TEST(test_power_up_state_and_heater_scale);
+  RUN_TEST(test_safe_no_false_5v_overcurrent);
   return UNITY_END();
 }

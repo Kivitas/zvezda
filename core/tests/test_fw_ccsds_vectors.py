@@ -140,7 +140,9 @@ def test_node_telemetry_and_telecommands(node_cli: Path) -> None:
     assert hk.source_id == "hw.node1"
     assert {"mode", "arm_switch", "wifi_rssi", "heap", "uptime_s", "heater_w",
             "probe_crc_fail"} <= set(hk.payload.params)
-    assert loads[:4] == [("bus_3v3", pytest.approx(0.8)), ("bus_5v", 2.0), ("heater_1", 0.0), ("payload", 1.5)]
+    # power-up: BOOT caps first (heater_1 and payload off), then the start-up (nominal) loads
+    assert loads[:2] == [("heater_1", 0.0), ("payload", 0.0)]
+    assert loads[2:6] == [("bus_3v3", pytest.approx(0.8)), ("bus_5v", 2.0), ("heater_1", 0.0), ("payload", 1.5)]
 
 
 def test_node_ignores_corrupt_telecommand(node_cli: Path) -> None:

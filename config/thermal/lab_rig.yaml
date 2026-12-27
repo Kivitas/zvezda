@@ -74,7 +74,9 @@ power:
   regulator: {node: regulator, efficiency: 0.85}
   battery: {node: battery, voltage_v: 7.4, r_int_ohm: 0.5}   # series resistor of the emulator
   groups:
-    bus_5v:   {nominal_w: 2.0, regulated: true,  nodes: {fpga: 0.6, radio: 0.4}}
+    # switchable: false = the heater board has no switch on the 5 V dummy loads (R17/R18, 2.06 W):
+    # FDIR never caps or sheds bus_5v; an overcurrent on it goes to SAFE (docs/modes.md).
+    bus_5v:   {nominal_w: 2.0, regulated: true,  switchable: false, nodes: {fpga: 0.6, radio: 0.4}}
     bus_3v3:  {nominal_w: 0.8, regulated: true,  nodes: {mcu: 0.7, fpga: 0.3}}
     heater_1: {nominal_w: 0.0, regulated: false, nodes: {panel_pz: 1.0}}
     payload:  {nominal_w: 1.5, regulated: true,  nodes: {payload: 1.0}}

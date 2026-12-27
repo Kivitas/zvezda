@@ -26,12 +26,17 @@ NOMINAL. A critical temperature in NOMINAL or DEGRADED goes through SAFE to SURV
 
 ## Modes
 
-- **BOOT:** self-test runs on the first input. Caps: bus_3v3 and bus_5v unrestricted, every other group 0 W.
+- **BOOT:** caps: bus_3v3 and bus_5v unrestricted, every other group 0 W. The supervisor powers up in this
+  state: its commanded loads start at `min(nominal, BOOT cap)` and on the first input it emits a LoadCommand
+  for every capped group (heater_1 and payload 0 W) *before* the self-test runs, so heater outputs are off at
+  power-up even with `self_test.auto`. The start-up (nominal) loads are switched on afterwards with
+  authorised load commands by whoever owns the plant (pipeline, virtual rig, firmware `zv_app_start`).
+  With `self_test.auto: false` the BOOT caps hold until the self-test is commanded.
 - **NOMINAL:** no mode caps. Loads are limited only by the supervisor's interlocks.
 - **DEGRADED:** entered from NOMINAL only, when a channel or a thermal source is isolated (L1). The mission
   continues with no mode caps. A node with no trusted source left is *blind*, see below.
 - **SAFE:** caps are 0 W for heater_1 and payload, 1.0 W for bus_5v, unrestricted for bus_3v3, and 0 W for
-  the rest. Commands above a cap are clamped or blocked and an FDIR_CMD_BLOCKED event is emitted.
+  the rest. On the lab rig bus_5v is not switchable (see below), so there it stays at its nominal value. Commands above a cap are clamped or blocked and an FDIR_CMD_BLOCKED event is emitted.
 - **SURVIVAL:** caps are 0 W for everything except bus_3v3 (unrestricted).
 
 ## Entry to SAFE
@@ -73,13 +78,33 @@ autonomous and needs no telecommand.
 ## Isolation and blind nodes
 
 - **Onboard L0 checks** run on every thermal source: range (-100 to 150 degC), rate (10 degC/s), and stuck
-  (unchanged for 30 s over 10 samples). A failure isolates that one source, and an FDIR_ISOLATE event is
+  (an in-range value unchanged for 300 s and at least 30 samples; out-of-range samples neither count
+  towards nor reset a stuck run, and are not the reference of the next rate check). A failure isolates that one source, and an FDIR_ISOLATE event is
   emitted. Ground L0 events with the same codes are accepted as advisory.
 - **Other sources stay valid.** A node with at least one trusted source is not blind. The red limit still
   trips on any non-isolated source (fail-safe).
 - **Blind node.** When every source of a node is isolated, the supervisor sheds every heating group of that
   node except protected groups (bus_3v3 stays on). It also blocks any increase of those groups until
   `MODE_RECOVER`. Nodes listed in `safe_nodes` (battery) go to SAFE instead.
+
+## Non-switchable load groups (lab rig bus_5v)
+
+The heater board (`hardware/heater_board`) has no switch on the 5 V dummy loads (R17/R18, about 2.06 W).
+With the generic SAFE cap of 1.0 W the supervisor commanded bus_5v to 1.0 W that it could not deliver,
+measured 2.06 W > 1.0 + 0.5 W, raised a false `FDIR_OVERCURRENT` 2 s after SAFE and "shed" a load that
+stayed on. Decision (smallest honest change, no new hardware): a thermal config can mark a group
+`switchable: false` (`config/thermal/lab_rig.yaml`: bus_5v). For such a group:
+
+- no mode cap applies (`LoadPolicy.cap_w` is unrestricted), so SAFE and SURVIVAL leave it at its commanded
+  value and the commanded value stays equal to what the hardware draws;
+- it is treated as protected: never shed by a blind node or an overcurrent; an overcurrent on it
+  (> commanded + 0.5 W for 2 s, e.g. a short on the 5 V loads) still sends the rig to SAFE;
+- the firmware generator (`tools/gen_fw_config.py`) encodes it as `protected_mask` bit set and
+  `cap_limited` bit clear, so the C supervisor needs no special case.
+
+The spacecraft config keeps a switchable bus_5v and the 1.0 W SAFE cap. If a load switch is added to the
+board later, remove `switchable: false`. Not done: load *requests* on a non-switchable group are still
+accepted; a request below what the board draws then shows up as an overcurrent (SAFE).
 
 ## Load commands outside the telecommand service
 

@@ -42,7 +42,7 @@ def test_loads_come_from_the_node_and_are_caught_up_from_housekeeping():
     g.process(hw(LoadCommand("payload", 0.7), 1_000_000, source="onboard.supervisor"))
     assert g.twin.loads["payload"] == 0.7
     g.process(hw(Housekeeping({"mode": 4.0, "heater_w": 0.5}), 2_000_000, source="hw.node1"))   # SAFE
-    assert g.twin.loads["payload"] == 0.0 and g.twin.loads["bus_5v"] == 1.0 and g.twin.loads["heater_1"] == 0.5
+    assert g.twin.loads["payload"] == 0.0 and g.twin.loads["bus_5v"] == 2.0 and g.twin.loads["heater_1"] == 0.5   # bus_5v: not switchable
 
 
 def make_tc():

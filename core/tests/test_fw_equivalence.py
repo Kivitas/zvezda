@@ -182,6 +182,10 @@ def variants(tmp_path_factory):
             return _build(tmp, name, DEFAULT_SPACECRAFT, base)
         if name == "lab_rig":
             return _build(tmp, name, LAB_RIG, base)
+        if name == "lab_rig_fast_stuck":   # short stuck window, so random streams reach PLAUS_STUCK
+            rules = yaml.safe_load(yaml.safe_dump(base))
+            rules["plausibility"].update(stuck_s=30.0, stuck_min_samples=10)
+            return _build(tmp, name, LAB_RIG, rules)
         if name == "spacecraft_noauto":   # BOOT path: self-test commanded explicitly
             rules = yaml.safe_load(yaml.safe_dump(base))
             rules["self_test"]["auto"] = False
@@ -537,7 +541,7 @@ def random_stream(var: Variant, seed: int, n_inputs: int, self_test_cmds: bool =
 
 
 # --------------------------------------------------------------------------- tests
-N_SEEDS = {"spacecraft": 300, "lab_rig": 80, "spacecraft_noauto": 80}
+N_SEEDS = {"spacecraft": 300, "lab_rig": 80, "lab_rig_fast_stuck": 60, "spacecraft_noauto": 80}
 N_INPUTS = 400
 
 
@@ -559,9 +563,14 @@ def test_fw_equivalence_random_streams(variants, name):
                                           ("FDIR_OVERCURRENT", "safe"), ("FDIR_CMD_BLOCKED", "blocked"),
                                           ("FDIR_CMD_BLOCKED", "clamped"), ("FDIR_CMD_BLOCKED", "rejected")]}
     need = {(k, c, ACT[a]) for k, c, a in need} | {("EV", EV_CRITICAL, ACT["survival"])}
+    policy = LoadPolicy.from_yaml(MODES_YAML, fixed=var.limits.fixed_groups)
+    if not any(0.0 < policy.cap_w(m, g) < math.inf for m in MODES for g in var.groups):
+        need.discard(("EV", EV["FDIR_CMD_BLOCKED"], ACT["clamped"]))   # no partial cap to clamp to
     need |= {("MODE", MODE_IDX[m]) for m in MODES[1:]}
     need |= {("RECOVER", 0), ("RECOVER", 1), ("RECOVER", 2)} | ({("RECOVER", 3)} if noauto else set())
-    need |= {("DETAIL", EV["FDIR_ISOLATE"], d) for d in (1, 2, 3, 4, 0x12, 0x13, 0x14)}
+    need |= {("DETAIL", EV["FDIR_ISOLATE"], d) for d in (1, 2, 3, 0x12, 0x13, 0x14)}
+    if var.rules["plausibility"]["stuck_s"] <= 60:   # longer windows: scripted tests only
+        need.add(("DETAIL", EV["FDIR_ISOLATE"], 4))
     need |= {("DETAIL", EV["FDIR_CMD_BLOCKED"], d) for d in range(7)}
     need |= {("LOAD_RET", True, True), ("LOAD_RET", True, False), ("LOAD_RET", False, False)}
     missing = need - stats.seen
@@ -595,13 +604,38 @@ def _sc_blind_and_stuck(var):
     p = var.nodes.index("payload")
     b = var.nodes.index("battery")
     ins = [("thermal", p, 0, 30.0, S), ("thermal", p, 1, 30.5, S), ("thermal", p, 1, math.nan, 2 * S)]
-    for k in range(32):   # stuck primary: 10+ identical samples over 30 s
+    n = int(var.rules["plausibility"]["stuck_s"]) + 2   # stuck primary: identical for stuck_s
+    for k in range(n):
         ins += [("heartbeat", (3 + k) * S), ("thermal", p, 0, 31.0, (3 + k) * S)]
-    ins += [("load", var.groups.index("payload"), 1.0, True, 36 * S), ("recover", 37 * S),
-            ("thermal", p, 0, 31.0, 38 * S), ("heartbeat", 38 * S), ("recover", 39 * S),
-            ("thermal", b, 0, 20.0, 40 * S), ("thermal", b, 0, 200.0, 41 * S),
-            ("ext", var.nodes.index("radio"), NONE, "PLAUS_RATE", 42 * S),
-            ("ext_group", var.groups.index("bus_5v"), "PLAUS_STUCK", 42 * S)]
+        if k == n // 2:                                  # out-of-range spike: does not reset the run
+            ins += [("thermal", p, 0, 300.0, (3 + k) * S + 1)]
+    t = (3 + n) * S
+    ins += [("load", var.groups.index("payload"), 1.0, True, t + S), ("recover", t + 2 * S),
+            ("thermal", p, 0, 31.0, t + 3 * S), ("heartbeat", t + 3 * S), ("recover", t + 4 * S),
+            ("thermal", b, 0, 20.0, t + 5 * S), ("thermal", b, 0, 200.0, t + 6 * S),
+            ("ext", var.nodes.index("radio"), NONE, "PLAUS_RATE", t + 7 * S),
+            ("ext_group", var.groups.index("bus_5v"), "PLAUS_STUCK", t + 7 * S)]
+    return ins
+
+
+def _sc_range_then_recover(var):
+    """Out-of-range sample, MODE_RECOVER, good sample: no rate re-trip (no second SAFE)."""
+    b = var.nodes.index("battery")
+    ins = [("thermal", b, 0, 25.0, S), ("heartbeat", S), ("thermal", b, 0, 200.0, 2 * S),
+           ("heartbeat", 3 * S), ("recover", 3 * S), ("thermal", b, 0, 25.0625, 4 * S),
+           ("thermal", b, 0, -150.0, 5 * S), ("heartbeat", 5 * S), ("recover", 5 * S),
+           ("thermal", b, 0, 25.0, 6 * S), ("load", var.groups.index("heater_1"), 1.0, True, 6 * S)]
+    return ins
+
+
+def _sc_safe_with_5v_load(var):
+    """SAFE with the 5 V loads still drawing their nominal power (lab rig: not switchable)."""
+    g5 = var.groups.index("bus_5v")
+    ins = [("heartbeat", 0), ("tick", 6 * S)]
+    ins += [("power", g5, 2.06, (6 + k) * S) for k in range(6)]
+    ins += [("heartbeat", 12 * S), ("recover", 12 * S)]
+    ins += [("power", g5, 3.0, (13 + k) * S) for k in range(4)]
+    ins += [("load", g5, 1.0, True, 17 * S), ("load", g5, 2.0, True, 17 * S)]
     return ins
 
 
@@ -619,10 +653,11 @@ def _sc_overcurrent(var):
 
 
 SCRIPTS = {"red_1hz": _sc_red_1hz, "host_lost_and_critical": _sc_host_lost_and_critical,
-           "blind_and_stuck": _sc_blind_and_stuck, "overcurrent": _sc_overcurrent}
+           "blind_and_stuck": _sc_blind_and_stuck, "overcurrent": _sc_overcurrent,
+           "range_then_recover": _sc_range_then_recover, "safe_with_5v_load": _sc_safe_with_5v_load}
 
 
-@pytest.mark.parametrize("name", ["spacecraft", "lab_rig"])
+@pytest.mark.parametrize("name", ["spacecraft", "lab_rig", "spacecraft_noauto"])
 @pytest.mark.parametrize("script", list(SCRIPTS))
 def test_fw_equivalence_scripted(variants, name, script):
     """Hand-written fault sequences give identical behaviour."""

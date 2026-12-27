@@ -15,8 +15,12 @@ gpio:
 heater:
   group: heater_1
   pwm_hz: 1000
-  supply_v: 7.4
-  resistance_ohm: 10.0   # MEASURE the real heater; full-scale power = V^2 / R
+  supply_v: 12.0         # bench PSU set point (hardware/heater_board: 12 V into R1+R2 in series)
+  # NOMINAL 20 ohm (2 x 10 ohm). REPLACE with the measured effective value before heating
+  # (about 20.3 with fuse/shunt/wiring/MOSFET): resistance_ohm = supply_v^2 / P_at_100%
+  # (hardware/heater_board/README.md "Duty and watts"). Full-scale power = V^2 / R = 7.2 W;
+  # the 5 W clamp below is then a 69 % duty.
+  resistance_ohm: 20.0
   max_w: 5.0             # software clamp (the thermal fuse is the hardware limit)
 
 # A failed DS18B20 read (CRC, no presence) is retried once in the same cycle. The supervisor

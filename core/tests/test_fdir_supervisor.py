@@ -232,15 +232,20 @@ def test_ZV_FDIR_018_critical_battery_goes_survival_via_safe():
     assert sup.commanded["bus_5v"] == 0.0 and sup.commanded["bus_3v3"] == 0.8
 
 
-def _heated_battery(sup, probe_stuck_at_s, ir=False, until_s=120):
+HEAT_C_PER_WS = 0.03   # battery heating, C/s per W (~7x the real 1/220 J/K, for test speed)
+STUCK_S = Supervisor.from_config().rules["plausibility"]["stuck_s"]
+
+
+def _heated_battery(sup, probe_stuck_at_s, ir=False, until_s=None):
     """Closed loop: the battery truth heats while heater_1 is commanded on; the probe freezes."""
+    until_s = until_s or int(probe_stuck_at_s + STUCK_S + 60)
     truth = 30.0
     frozen = None
     out = []
     for i in range(1, until_s + 1):
         t = i * S
         sup.process(hb(t))
-        truth += 0.12 * sup.commanded["heater_1"]       # 0.12 C/s per W (exaggerated for test speed)
+        truth += HEAT_C_PER_WS * sup.commanded["heater_1"]
         if i >= probe_stuck_at_s and frozen is None:
             frozen = round(truth / 0.0625) * 0.0625
         noise = 0.0625 * (i % 3 - 1)                    # quantised probe noise
@@ -257,7 +262,7 @@ def test_ZV_FDIR_019_stuck_probe_on_heated_battery_goes_safe_without_ground():
     truth, out = _heated_battery(sup, probe_stuck_at_s=10)
     iso = [e for e in out if isinstance(e.payload, Event) and e.payload.code == "FDIR_ISOLATE"]
     assert iso and iso[0].payload.data["action"] == "safe"
-    assert iso[0].t_aligned_us <= (10 + 31) * S            # stuck_s = 30 s at 1 Hz
+    assert iso[0].t_aligned_us <= (10 + STUCK_S + 1) * S    # stuck_s at 1 Hz
     assert sup.mode is Mode.SAFE and sup.commanded["heater_1"] == 0.0
     assert "thermal.battery" in sup.isolated and sup.blind_nodes() == ["battery"]
     assert truth < 45.0                                    # heater went off before the real node overheated
@@ -269,11 +274,11 @@ def test_ZV_FDIR_019_stuck_probe_with_valid_ir_keeps_protection():
     """With a second valid source the node is not blind: the IR array still trips red."""
     sup = booted()
     assert sup.command_load("heater_1", 1.0, 0, authorised=True)[0]
-    truth, out = _heated_battery(sup, probe_stuck_at_s=10, ir=True, until_s=200)
+    truth, out = _heated_battery(sup, probe_stuck_at_s=10, ir=True, until_s=int(STUCK_S + 300))
     assert "thermal.battery@sim.probe.battery" in sup.isolated and sup.blind_nodes() == []
     red = [e for e in out if isinstance(e.payload, Event) and e.payload.code == "FDIR_LIMIT_RED"]
     assert red and sup.mode is Mode.SAFE and sup.commanded["heater_1"] == 0.0
-    assert truth < 45.0 + 0.12 * 2.5                       # cut within one IR period of the breach
+    assert truth < 45.0 + HEAT_C_PER_WS * 2.5              # cut within one IR period of the breach
 
 
 def test_ZV_FDIR_019_blind_non_critical_node_sheds_its_loads_and_blocks_raises():
@@ -384,3 +389,98 @@ def test_ZV_FDIR_022_critical_during_boot_goes_survival_without_auto_self_test()
     assert sup.mode is Mode.SURVIVAL
     assert loads(out)["heater_1"] == 0.0 and loads(out)["bus_5v"] == 0.0
     assert sup.run_self_test(True, 3 * DT) == [] and sup.mode is Mode.SURVIVAL
+
+
+# ----------------------------------------------------------------- Stage 2 review regressions
+def _lab(**kw):
+    from zvezda.fdir.config import DEFAULT_SPACECRAFT
+    return Supervisor.from_config(DEFAULT_SPACECRAFT.parent / "lab_rig.yaml", **kw)
+
+
+def test_power_up_commands_boot_caps_heaters_off():
+    """Loads power up at the BOOT caps: heater_1 and payload are commanded off before the self-test."""
+    sup = Supervisor.from_config()
+    assert sup.commanded["heater_1"] == 0.0 and sup.commanded["payload"] == 0.0
+    out = sup.tick(0)
+    kinds = [type(e.payload).__name__ for e in out]
+    assert kinds == ["LoadCommand", "LoadCommand", "ModeChange"]
+    assert loads(out) == {"heater_1": 0.0, "payload": 0.0} and codes(out) == []
+    assert sup.mode is Mode.NOMINAL
+    # without the automatic self-test the BOOT caps hold until it is run
+    sup = Supervisor.from_config()
+    sup.rules["self_test"]["auto"] = False
+    sup.tick(0)
+    assert sup.mode is Mode.BOOT
+    assert not sup.command_load("payload", 1.5, 0, authorised=True)[0]
+    assert not sup.command_load("heater_1", 1.0, 0, authorised=True)[0]
+    assert sup.commanded["payload"] == 0.0 and sup.commanded["heater_1"] == 0.0
+    sup.run_self_test(True, 1)
+    assert sup.command_load("payload", 1.5, 2, authorised=True)[0]
+
+
+def test_ZV_FDIR_024_out_of_range_sample_is_not_the_rate_reference():
+    """A range-failed sample must not make the first good sample after MODE_RECOVER a 'jump'
+    (which re-isolated the probe and sent a safe node to SAFE a second time)."""
+    sup = booted()
+    sup.process(env(S, ThermalReading("battery", 25.0), PROBE))
+    sup.process(hb(2 * S))
+    sup.process(env(2 * S, ThermalReading("battery", 200.0), PROBE))
+    assert sup.mode is Mode.SAFE and sup.blind_nodes() == ["battery"]
+    sup.process(hb(3 * S))
+    assert sup.recover(3 * S)[0] == ""
+    out = sup.process(env(4 * S, ThermalReading("battery", 25.0625), PROBE))
+    assert out == [] and sup.mode is Mode.NOMINAL and sup.blind_nodes() == []
+    assert sup.hot_nodes() == []
+
+
+def test_ZV_FDIR_019_stuck_run_ignores_out_of_range_samples():
+    """Range-failed samples neither count towards nor reset a stuck run."""
+    sup = booted()
+    iso_t = None
+    for i in range(int(STUCK_S) + 5):
+        t = i * S
+        sup.process(hb(t))
+        sup.process(env(t, ThermalReading("payload", 30.0 + 0.0625 * (i % 2)), "b"))   # healthy
+        v = 200.0 if i == 100 else 25.0
+        out = sup.process(env(t, ThermalReading("payload", v), "a"))
+        if i == 100:
+            assert "PLAUS_RANGE" in out[0].payload.message
+            assert sup.recover(t)[0] == ""
+        elif any("PLAUS_STUCK" in e.payload.message for e in out if isinstance(e.payload, Event)):
+            iso_t = iso_t or t
+    assert iso_t == STUCK_S * S
+
+
+def test_quiet_ds18b20_is_not_stuck():
+    """A healthy probe on a quiet bench repeating one LSB value for 2 min is not isolated."""
+    sup = booted()
+    for i in range(900):
+        sup.process(hb(i * S))
+        out = sup.process(env(i * S, ThermalReading("panel_pz", 22.0 + (0.0625 if i % 120 == 0 else 0.0)),
+                              "hw.probe.panel_pz"))
+        assert codes(out) == [], i
+    assert sup.mode is Mode.NOMINAL
+
+
+def test_lab_rig_unswitchable_bus_5v_no_false_overcurrent_in_safe():
+    """Lab rig: bus_5v has no switch (2.06 W dummy loads). SAFE leaves it at nominal, so the
+    measured 2.06 W raises no FDIR_OVERCURRENT; a real 5 V overcurrent still goes SAFE, unshed."""
+    sup = _lab()
+    assert sup.limits.fixed_groups == {"bus_5v"}
+    sup.process(hb(0))
+    sup.tick(6 * S)
+    assert sup.mode is Mode.SAFE and sup.commanded["bus_5v"] == 2.0
+    for i in range(10):
+        assert codes(sup.process(power((6 + i) * S, "bus_5v", 2.06))) == []
+    assert sup.faulted_groups == set()
+    sup = _lab()
+    sup.process(hb(0))
+    out = []
+    for i in range(3):
+        out += sup.process(power(i * S, "bus_5v", 3.0))
+        sup.process(hb(i * S))
+    ev = [e.payload for e in out if isinstance(e.payload, Event) and e.payload.code == "FDIR_OVERCURRENT"]
+    assert ev and ev[0].data["action"] == "safe" and sup.mode is Mode.SAFE
+    assert "bus_5v" not in sup.faulted_groups and sup.commanded["bus_5v"] == 2.0
+    # spacecraft config (switchable bus_5v) keeps the 1.0 W SAFE cap
+    assert Supervisor.from_config().limits.fixed_groups == frozenset()

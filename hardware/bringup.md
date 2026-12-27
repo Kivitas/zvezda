@@ -86,7 +86,8 @@ The ESP32 must be powered independently of the host (JP1 fitted, **USB unplugged
 - [ ] Heating at 1 W. Stop the ground process (or disconnect the host's network). Within about 5 s the
       gate is at 0 V and D5 dark. Time: ____ (ZV-FDIR-002).
 - [ ] Reconnect: mode reads SAFE, heater stays off until `MODE_RECOVER` and a new command.
-- [ ] A spurious `bus_5v` `FDIR_OVERCURRENT` is expected here (board README, open item 2). Record it.
+- [ ] `bus_5v` stays at 2.0 W commanded in SAFE (not switchable); there must be **no** `bus_5v`
+      `FDIR_OVERCURRENT`. Record it if one appears.
 
 ## 10. Calibration run
 `docs/calibration.md` and a calibration command did not exist when this was written; follow them if they

@@ -27,6 +27,10 @@ class SpacecraftLimits:
     limit_c: dict[str, float]          # node id -> red limit
     nominal_w: dict[str, float]        # load group -> nominal power
     group_nodes: dict[str, tuple[str, ...]]  # load group -> heated nodes
+    # Groups with ``switchable: false``: the hardware cannot switch or reduce them (the lab
+    # rig's bus_5v dummy loads). Mode caps do not apply to them and they are never shed;
+    # an overcurrent on one sends the rig to SAFE, like a protected group.
+    fixed_groups: frozenset[str] = frozenset()
 
     @staticmethod
     def from_yaml(path: str | Path = DEFAULT_SPACECRAFT) -> SpacecraftLimits:
@@ -36,13 +40,14 @@ class SpacecraftLimits:
             limit_c={n["id"]: float(n["limit_c"]) for n in cfg["nodes"] if "limit_c" in n},
             nominal_w={g: float(v["nominal_w"]) for g, v in groups.items()},
             group_nodes={g: tuple(v["nodes"]) for g, v in groups.items()},
+            fixed_groups=frozenset(g for g, v in groups.items() if v.get("switchable", True) is False),
         )
 
 
 class LoadPolicy:
     """Allowed-load policy per mode. A cap of ``inf`` is unrestricted, ``0`` is shed."""
 
-    def __init__(self, spec: dict[str, dict[str, Any]]) -> None:
+    def __init__(self, spec: dict[str, dict[str, Any]], fixed: frozenset[str] | set[str] = frozenset()) -> None:
         def watts(v: float | None) -> float:
             return math.inf if v is None else float(v)
 
@@ -52,13 +57,22 @@ class LoadPolicy:
             entry = spec[mode.value]
             self._default[mode] = watts(entry.get("default"))
             self._caps[mode] = {g: watts(v) for g, v in (entry.get("caps") or {}).items()}
+        self._spec = spec
+        self.fixed = frozenset(fixed)   # non-switchable groups: never capped
 
     @staticmethod
-    def from_yaml(path: str | Path = FDIR_CONFIG_DIR / "modes.yaml") -> LoadPolicy:
-        return LoadPolicy(load_yaml(path))
+    def from_yaml(path: str | Path = FDIR_CONFIG_DIR / "modes.yaml",
+                  fixed: frozenset[str] | set[str] = frozenset()) -> LoadPolicy:
+        return LoadPolicy(load_yaml(path), fixed)
+
+    def with_fixed(self, fixed: frozenset[str] | set[str]) -> LoadPolicy:
+        """The same policy, with ``fixed`` (non-switchable) groups exempt from every cap."""
+        return self if frozenset(fixed) == self.fixed else LoadPolicy(self._spec, fixed)
 
     def cap_w(self, mode: Mode, group: str) -> float:
-        """Maximum power allowed for ``group`` in ``mode``."""
+        """Maximum power allowed for ``group`` in ``mode`` (``inf`` for a non-switchable group)."""
+        if group in self.fixed:
+            return math.inf
         return self._caps[mode].get(group, self._default[mode])
 
     def is_shed(self, mode: Mode, group: str) -> bool:

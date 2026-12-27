@@ -311,6 +311,7 @@ static void tick(zv_supervisor_t *s, uint64_t t_us, zv_outbuf_t *out) {
       s->hb_us = t;
       s->has_hb = true;
     }
+    if (s->mode == ZV_BOOT) apply_policy(s, t, out);   /* power-up: BOOT caps, heaters off */
     if (c->self_test_auto) run_self_test(s, s->self_test_ok, t, out);
   }
   if (!s->host_lost && s->has_hb && (double)(t - s->hb_us) > c->hb_timeout_s * 1e6) {
@@ -325,13 +326,17 @@ static void tick(zv_supervisor_t *s, uint64_t t_us, zv_outbuf_t *out) {
 /* Supervisor._plausibility: returns a zv_cause_t (0 = plausible). */
 static uint8_t plausibility(const zv_config_t *c, uint64_t t, zv_src_t *st, zv_real_t v) {
   uint8_t cause = ZV_CAUSE_NONE;
+  bool in_range;
   if (!zv_finite(v)) return ZV_CAUSE_NONFINITE;
-  if (!(c->range_lo_c <= v && v <= c->range_hi_c)) cause = ZV_CAUSE_RANGE;
+  in_range = c->range_lo_c <= v && v <= c->range_hi_c;
+  if (!in_range) cause = ZV_CAUSE_RANGE;
   if (!cause && st->has_last && t > st->last_us && zv_finite(st->last_c)) {
     zv_real_t rate = (zv_real_t)fabs(v - st->last_c) / us_to_s(t - st->last_us);
     if (rate > c->max_rate_c_per_s) cause = ZV_CAUSE_RATE;
   }
-  if (!st->has_const || !((zv_real_t)fabs(v - st->const_c) <= c->stuck_eps_c)) {
+  if (!in_range) {
+    /* an out-of-range sample neither counts towards nor resets a stuck run */
+  } else if (!st->has_const || !((zv_real_t)fabs(v - st->const_c) <= c->stuck_eps_c)) {
     st->const_c = v;
     st->const_since_us = t;
     st->has_const = true;
@@ -359,7 +364,8 @@ static void thermal(zv_supervisor_t *s, uint64_t t, uint8_t n, uint8_t i, zv_rea
   has_prev = st->has_last;
   prev_us = st->last_us;
   cause = plausibility(c, t, st, v);
-  if (zv_finite(v)) {
+  /* an out-of-range sample is not the reference of the next rate check */
+  if (zv_finite(v) && cause != ZV_CAUSE_RANGE) {
     st->last_c = v;
     st->last_us = t;
     st->has_last = true;
@@ -525,7 +531,12 @@ int zv_init_cfg(zv_supervisor_t *s, const zv_config_t *cfg, uint64_t t_us, bool 
   s->cfg = cfg;
   s->mode = ZV_BOOT;
   s->self_test_ok = self_test_ok;
-  for (g = 0; g < cfg->n_groups; g++) s->commanded[g] = cfg->nominal_w[g];   /* dict(nominal_w) */
+  /* power-up state = BOOT caps (heaters off): min(nominal_w, cap_w(BOOT, g)) */
+  for (g = 0; g < cfg->n_groups; g++) {
+    zv_real_t cap;
+    s->commanded[g] = cfg->nominal_w[g];
+    if (cap_of(s, ZV_BOOT, g, &cap) && cap < s->commanded[g]) s->commanded[g] = cap;
+  }
   tick(s, t_us, out);   /* the first input: watchdog start + BOOT self-test */
   return 0;
 }
