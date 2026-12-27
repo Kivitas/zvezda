@@ -78,3 +78,42 @@ A `TwinStage(Stage)` consumes `LoadCommand`, `PowerReading`, `ThermalReading` en
 | WS | `/ws/telemetry` | server sends `{"batch": [Envelope.to_dict(), ...]}` about 10×/s |
 
 UI dev server proxies `/api` and `/ws` to `http://localhost:8000`.
+
+---
+
+# Stage 2 — Real thermal hardware (contracts)
+
+Hardware isn't attached to the build container. Everything must be testable with
+the **virtual rig** (a Python emulator that speaks exactly what the ESP32 speaks).
+
+## Topology
+- One ESP32-S3 "thermal node" (`node1`): DS18B20 probes on one 1-Wire bus, 2× INA226 (I²C) on
+  `bus_5v` and `heater_1`, heater MOSFET (PWM, 1 kHz), physical ARM switch input (active-high,
+  heater gate hardware-ANDed with it), hardware thermal fuse in series with the heater (not software-visible).
+- Runs `firmware/lib/zv_supervisor` (C port of `core/zvezda/fdir/supervisor.py`) — the onboard FDIR.
+  Heaters are driven ONLY by the supervisor's LOAD_CMD outputs.
+- Optional wired sync pulse GPIO (input) for later; Wi-Fi NTP-style sync now.
+
+## MQTT (Mosquitto, per-node credentials, see deploy/mosquitto)
+Payload = one CCSDS Space Packet (binary, `core/zvezda/ccsds/packet.py` format: primary header,
+8-byte µs time secondary header = device time, protobuf `zvezda.v1.Envelope`, CRC-16/CCITT-FALSE).
+Firmware builds the protobuf with nanopb (`proto/zvezda.options` for nanopb sizes).
+| Topic | Direction | Content |
+|---|---|---|
+| `zvezda/node1/tm` | node → ground | ThermalReading (source `hw.probe.<node>`), PowerReading (`hw.power.<group>`), Event (FDIR_*), ModeChange, Housekeeping (S3, 1 Hz: mode, arm_switch, wifi_rssi, heap, uptime_s, sync_offset_us) |
+| `zvezda/node1/tc` | ground → node | TC envelope: LoadCommand (authorised), Housekeeping `{ground_heartbeat:1}` (1 Hz), `{mode_recover:1}`, `{time_sync_req: t_ground_us}` |
+| `zvezda/node1/tc_ack` | node → ground | TcReport |
+| `zvezda/node1/sync` | node → ground | Housekeeping `{t_ground_us, t_dev_rx_us, t_dev_tx_us}` reply to sync request |
+Node ids for the lab rig come from `config/thermal/lab_rig.yaml`; probe ROM codes map to nodes in `config/hw/node1.yaml`.
+
+## Ground HW ingest (`core/zvezda/hw/`)
+- `MqttIngest` decodes packets → Envelope(kind=HW), aligns time: `TimeSync` (NTP-style, keep min-RTT
+  samples, offset + drift by linear regression) → fills `t_aligned_us` and `sync_uncertainty_us`.
+- HIL mode: `ZVEZDA_SOURCE=hw|sim|virtual` selects source for the runner/API. In hw/virtual mode the
+  ground pipeline = TwinStage(lab_rig) → AnomalyStage → Correlator → Autopsy; the onboard supervisor
+  runs on the node, so ground does NOT run Supervisor (it only mirrors mode from ModeChange).
+- Telecommands from API → TcService (ground-side arm/execute + interlocks) → MQTT `tc` topic.
+
+## Calibration and TVAC-lite (`core/zvezda/calib/`, `core/zvezda/tvac/`)
+- `calibrate`: fit C, G, h (+ uncertainty) of the lab RC network to recorded heating/cooling MCAP runs → writes `config/calib/lab_rig.<date>.yaml` (versioned, hash cited by reports).
+- `tvac`: OrbitEnvironment.external_heat_w for a chosen node → heater power profile (clipped to heater max, respects SAFE) → stream of authorised SET_LOAD telecommands.
