@@ -1,0 +1,71 @@
+ZVEZDA low-side switch, ngspice results (12 V, 2 x 10 ohm, 1 kHz)
+MOSFET model is a hand-fitted approximation of the AO3400A, not a vendor model.
+
+--- AO3400A_TYP, flyback diode fitted, duty 0.714 ---
+  p_load      = 4.95278
+  p_mos       = 0.00732817
+  p_mos_peak  = 4.92595
+  p_shunt     = 0.0247618
+  id_peak     = 0.589204
+  vsh_peak    = 0.0589204
+  vsh_avg     = 0.0420638
+  vds_peak    = 12.33
+  vgs_peak    = 3.24324
+  ig_peak     = 0.018376
+  vds_fall_ns = 88   (turn-on, 90-10 %)
+  vds_rise_ns = 144   (turn-off, 10-90 %)
+  junction rise at 125 K/W = 0.9 K
+  [PASS] AO3400A_TYP/fly=1: Vds peak < 30 V
+  [PASS] AO3400A_TYP/fly=1: gate peak current <= 24 mA
+  [PASS] AO3400A_TYP/fly=1: MOSFET dissipation < 0.1 W
+  [PASS] AO3400A_TYP/fly=1: edges < 1 % of period
+
+--- AO3400A_MAX, flyback diode fitted, duty 0.714 ---
+  p_load      = 4.94869
+  p_mos       = 0.00881703
+  p_mos_peak  = 5.15935
+  p_shunt     = 0.0247411
+  id_peak     = 0.589018
+  vsh_peak    = 0.0589018
+  vsh_avg     = 0.0420416
+  vds_peak    = 12.3353
+  vgs_peak    = 3.24324
+  ig_peak     = 0.0183759
+  vds_fall_ns = 123   (turn-on, 90-10 %)
+  vds_rise_ns = 128   (turn-off, 10-90 %)
+  junction rise at 125 K/W = 1.1 K
+  [PASS] AO3400A_MAX/fly=1: Vds peak < 30 V
+  [PASS] AO3400A_MAX/fly=1: gate peak current <= 24 mA
+  [PASS] AO3400A_MAX/fly=1: MOSFET dissipation < 0.1 W
+  [PASS] AO3400A_MAX/fly=1: edges < 1 % of period
+
+--- AO3400A_TYP, flyback diode REMOVED, duty 0.714 ---
+  p_load      = 4.95259
+  p_mos       = 0.00794082
+  p_mos_peak  = 5.6673
+  p_shunt     = 0.024763
+  id_peak     = 0.589202
+  vsh_peak    = 0.0589202
+  vsh_avg     = 0.0420671
+  vds_peak    = 25.8651
+  vgs_peak    = 3.24324
+  ig_peak     = 0.0183695
+  vds_fall_ns = 96   (turn-on, 90-10 %)
+  vds_rise_ns = 140   (turn-off, 10-90 %)
+  junction rise at 125 K/W = 1.0 K
+  [PASS] AO3400A_TYP/fly=0: Vds peak < 30 V
+  [PASS] AO3400A_TYP/fly=0: gate peak current <= 24 mA
+  [PASS] AO3400A_TYP/fly=0: MOSFET dissipation < 0.1 W
+  [PASS] AO3400A_TYP/fly=0: edges < 1 % of period
+
+--- duty sweep, AO3400A_TYP (power in R1+R2) ---
+  duty   P_load_W  P_ideal_D*7.2  P_mos_mW
+  0.050     0.347     0.360           1.05
+  0.140     0.971     1.008           1.90
+  0.250     1.734     1.800           2.94
+  0.500     3.467     3.600           5.30
+  0.694     4.812     4.997           7.14
+  0.900     6.240     6.480           9.08
+  0.990     6.863     7.128           9.93
+  worst deviation from D*12^2/20 = 3.7 % (series resistance outside R1+R2)
+  [PASS] load power within 5 % of D*V^2/R

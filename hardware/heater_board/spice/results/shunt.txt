@@ -1,0 +1,22 @@
+ZVEZDA INA226 shunt sizing, 0.1 ohm (ngspice DC sweep + sampling calculation)
+
+full-scale current = 0.8192 A (range +/-81.92 mV)
+current LSB = 2.5 uV / 0.1 ohm = 25 uA
+
+  heater peak, 12 V / 20.3 ohm        0.591 A    59.10 mV     72 % FS    34.9 mW
+  heater average at 5 W               0.417 A    41.70 mV     51 % FS    17.4 mW
+  bus_5v dummy loads 22 || 27 ohm     0.413 A    41.30 mV     50 % FS    17.1 mW
+  PSU current limit (fault)           1.500 A   150.00 mV    183 % FS   225.0 mW  SATURATES
+
+  [PASS] heater peak below 80 % of range
+
+PWM averaging error (64 x 1.1 ms nominal, datasheet max 1.21 ms), % of peak current:
+  t_conv  0.99 ms:  0.16
+  t_conv  1.00 ms:  0.00
+  t_conv  1.05 ms:  0.37
+  t_conv  1.10 ms:  1.02
+  t_conv  1.15 ms:  0.36
+  t_conv  1.21 ms:  0.14
+  t_conv  1.25 ms:  4.80   (above datasheet max, shown for sensitivity only)
+  worst 1.02 % of peak = 0.072 W (supervisor overcurrent margin is 0.5 W)
+  [PASS] averaging error below 0.25 W

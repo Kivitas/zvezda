@@ -1,0 +1,17 @@
+ZVEZDA interlock truth table, ngspice behavioural model
+(checks the wiring logic and pull-downs; it is not a model of the real IC's analog input)
+
+window  case                                         gate_max_V gate_avg_V  result
+     0  PWM=0 ARM=0 OT_OK=0                               0.000      0.000  [PASS]
+     1  PWM=0 ARM=0 OT_OK=1                               0.000      0.000  [PASS]
+     2  PWM=0 ARM=1 OT_OK=0                               0.000      0.000  [PASS]
+     3  PWM=0 ARM=1 OT_OK=1                               0.000      0.000  [PASS]
+     4  PWM=1 ARM=0 OT_OK=0                               0.000      0.000  [PASS]
+     5  PWM=1 ARM=0 OT_OK=1                               0.000      0.000  [PASS]
+     6  PWM=1 ARM=1 OT_OK=0                               0.000      0.000  [PASS]
+     7  PWM=1 ARM=1 OT_OK=1                               3.244      1.618  [PASS]
+     8  GPIO5 high-Z (boot/reset), ARM=1 OT_OK=1          0.000     -0.000  [PASS]
+     9  ARM wire broken, PWM=1 OT_OK=1                    0.000      0.000  [PASS]
+    10  OT wire broken, PWM=1 ARM=1                       0.000     -0.000  [PASS]
+    11  bimetal open (hot), PWM=1 ARM=1                   0.000     -0.000  [PASS]
+    12  3V3 logic unpowered                               0.000      0.000  [PASS]

@@ -1,0 +1,11 @@
+ZVEZDA INA226 shunt sizing: voltage across 0.1 ohm vs load current (+/-81.92 mV range)
+Iload 0 sh 0
+Rsh   sh 0 0.1
+.control
+set wr_vecnames
+set wr_singlescale
+dc Iload 0 1.5 0.01
+wrdata results/shunt_dc.txt v(sh)
+quit
+.endc
+.end

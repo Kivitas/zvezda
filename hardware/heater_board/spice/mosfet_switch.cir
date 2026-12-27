@@ -1,0 +1,60 @@
+ZVEZDA heater low-side switch, 3.3 V PWM 1 kHz, 12 V rail, 2 x 10 ohm in series
+.include mosfet_model.inc
+* defaults; run.py rewrites these two lines for the sweeps
+.param DUTY=0.714
+.param FLY=1
+* --- 12 V rail: PSU + leads, bulk capacitor with ESR ---
+Vpsu  psu 0 12
+Rpsu  psu vin 0.05
+Cbulk vin cx 470u
+Resr  cx 0 0.1
+* --- F2 + ARM pole (0.15 ohm), INA226 shunt 0.1 ohm, wiring 1 uH ---
+Rf2   vin f2 0.15
+Rsh   f2 htrp 0.1
+Lw    htrp w1 1u
+Rw    w1 tf 0.05
+Rtf   tf htra 5m
+* --- heater resistors with wirewound self-inductance ---
+R1    htra a1 10
+L1    a1 htrm 2u
+R2    htrm a2 10
+L2    a2 drain 2u
+* --- MOSFET (current sensed by Vd) ---
+Vd    drain d 0
+M1    d gate 0 AO3400A_TYP
+* --- flyback SS34 (FLY=1 fitted, FLY=0 removed) ---
+.model SS34 D(is=2u rs=0.04 n=1.05 cjo=250p bv=40 ibv=0.5m)
+Sfly  drain fa flyctl 0 SWF
+Vfly  flyctl 0 {FLY}
+.model SWF SW(vt=0.5 ron=1m roff=100meg)
+Dfly  fa htrp SS34
+* --- 74LVC1G11 output (25 ohm) -> 150 ohm gate resistor, 10 k gate pull-down ---
+Vpwm  y0 0 PULSE(0 3.3 100u 3n 3n {DUTY*1m} 1m)
+Rout  y0 y 25
+Rg    y gate 150
+Rpd   gate 0 10k
+.options method=gear reltol=1e-4
+.control
+set wr_vecnames
+set wr_singlescale
+tran 20n 3.1m 0 20n
+let pmos = v(d)*i(vd)
+let pload = (v(htra)-v(a1))*(v(htra)-v(a1))/10 + (v(htrm)-v(a2))*(v(htrm)-v(a2))/10
+let vsh = v(f2)-v(htrp)
+let psh = vsh*vsh/0.1
+let ig = (v(y)-v(gate))/150
+* averages over two whole PWM periods
+meas tran p_mos AVG pmos from=1.1m to=3.1m
+meas tran p_load AVG pload from=1.1m to=3.1m
+meas tran p_shunt AVG psh from=1.1m to=3.1m
+meas tran vsh_avg AVG vsh from=1.1m to=3.1m
+meas tran vsh_peak MAX vsh from=1.1m to=3.1m
+meas tran id_peak MAX i(vd) from=1.1m to=3.1m
+meas tran vds_peak MAX v(drain) from=1m to=3.1m
+meas tran vgs_peak MAX v(gate) from=1m to=3.1m
+meas tran ig_peak MAX ig from=1m to=3.1m
+meas tran p_mos_peak MAX pmos from=1m to=3.1m
+wrdata results/mosfet_wave.txt v(y) v(gate) v(drain) i(vd) pmos
+quit
+.endc
+.end
