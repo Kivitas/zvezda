@@ -1,0 +1,21 @@
+id: cfs1
+name: CFS-1 Cascading Failure Scenario
+description: >
+  Cascading failure: payload probe drift (t+0), FPGA-style sensor discrepancy on the FPGA
+  probe (noise burst, t+60 s; the IR array still covers the FPGA), parasitic load on bus_5v (t+120 s, trips onboard overcurrent ->
+  SAFE), regulator hotspot from an efficiency drop (t+180 s), battery heating from an internal
+  resistance rise (t+240 s). Ends with the supervisor in SAFE and autopsy reports.
+duration_s: 600
+seed: 1
+events:
+  - {t_s: 0,   action: inject, fault: probe_drift, target: payload, magnitude: 2.0}
+  - {t_s: 60,  action: inject, fault: sensor_noise_burst, target: fpga, magnitude: 3.0, duration_s: 90}
+  - {t_s: 120, action: inject, fault: parasitic_load, target: bus_5v, magnitude: 1.2}
+  - {t_s: 180, action: inject, fault: regulator_efficiency_drop, target: regulator, magnitude: 0.25}
+  - {t_s: 240, action: inject, fault: battery_resistance_rise, target: battery, magnitude: 25.0}
+ground_truth:
+  - {fault: probe_drift, target: payload, magnitude: 2.0, unit: degC/min, t_s: 0}
+  - {fault: sensor_noise_burst, target: fpga, magnitude: 3.0, unit: degC, t_s: 60}
+  - {fault: parasitic_load, target: bus_5v, magnitude: 1.2, unit: W, t_s: 120}
+  - {fault: regulator_efficiency_drop, target: regulator, magnitude: 0.25, t_s: 180}
+  - {fault: battery_resistance_rise, target: battery, magnitude: 25.0, unit: x, t_s: 240}

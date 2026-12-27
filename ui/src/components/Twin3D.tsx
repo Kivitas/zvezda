@@ -87,7 +87,7 @@ function Scene({ model, onHover }: { model: Model; onHover(id: string | null): v
         if (!a || !b) return null;
         return (
           <Line
-            key={`${l.a}-${l.b}`}
+            key={`${l.a}-${l.b}-${l.kind ?? 'conductive'}`}
             points={[toThree(a.pos), toThree(b.pos)]}
             color={l.kind === 'radiative' ? '#ffb43a' : '#8fb2e8'}
             lineWidth={1}

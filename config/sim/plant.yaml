@@ -1,0 +1,40 @@
+# ZVEZDA SIM plant: truth model perturbation and sensor models (zvezda.sim.plant).
+#
+# The plant is the "real spacecraft" of a SIM run: a TRUTH copy of the thermal/power
+# model in config/thermal/spacecraft.yaml with parameters perturbed (seeded, log-normal)
+# so that truth != twin by a few %, plus sensor models with realistic noise and
+# quantisation (noise-free sensors would trip the L0 stuck check).
+#
+# Rates (physics runs at 10 Hz):
+#   probes     1 Hz   one source per node, "sim.probe.<node>", DS18B20-like 0.0625 degC LSB
+#   ir_array   0.5 Hz one source "sim.ir_array" covering ir_nodes (second, independent source)
+#   power      2 Hz   one source per load group, "sim.power.<group>" (INA226-like)
+#   truth      on event: "sim.truth" Housekeeping {"limit_cross.<node>": temp} when the truth
+#              temperature of a node first crosses its limit_c (used only for the autopsy
+#              "naive limit alarm would have fired at" line; never used for detection)
+perturbation:
+  c_rel: 0.015         # heat capacities
+  g_rel: 0.02          # conductive links
+  rad_rel: 0.015       # internal radiative couplings
+  env_rel: 0.015       # exterior surface areas (environment coupling)
+  efficiency_abs: 0.003  # regulator efficiency (absolute, 1 sigma)
+  r_int_rel: 0.03      # battery internal resistance
+spin_up:
+  orbits: 2.0          # truth is pre-conditioned over this many orbits before t = 0
+  dt_s: 10.0
+sensors:
+  probe:
+    period_s: 1.0
+    sigma_c: 0.08
+    quant_c: 0.0625
+    bias_sigma_c: 0.1
+  ir_array:
+    period_s: 2.0
+    nodes: [fpga, regulator, battery, payload]
+    sigma_c: 0.3
+    bias_sigma_c: 0.3
+  power:
+    period_s: 0.5
+    sigma_w: 0.01
+    voltage_sigma_v: 0.002
+    rails_v: {bus_5v: 5.0, bus_3v3: 3.3, heater_1: 7.4, payload: 5.0}

@@ -1,0 +1,9 @@
+id: nominal
+name: Nominal orbit
+description: >
+  60 minutes of nominal LEO operation with eclipses and no faults. Used for the
+  false-alarm baseline and as the default live run.
+duration_s: 3600
+seed: 1
+events: []
+ground_truth: []

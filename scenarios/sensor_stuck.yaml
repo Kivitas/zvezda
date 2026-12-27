@@ -1,0 +1,11 @@
+id: sensor_stuck
+name: MCU probe stuck
+description: >
+  The OBC (mcu) temperature probe freezes at its last value. The L0 stuck check
+  fires after its 120 s window and the supervisor isolates the channel (DEGRADED).
+duration_s: 900
+seed: 1
+events:
+  - {t_s: 120, action: inject, fault: sensor_stuck, target: mcu, magnitude: 0}
+ground_truth:
+  - {fault: sensor_stuck, target: mcu, t_s: 120}

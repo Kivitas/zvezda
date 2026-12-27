@@ -1,0 +1,11 @@
+id: heatsink_degraded
+name: Degraded FPGA heatsink
+description: >
+  The FPGA board's thermal contact to the structure degrades (6x thermal resistance).
+  Power stays normal; the FPGA runs hot against the twin.
+duration_s: 900
+seed: 1
+events:
+  - {t_s: 120, action: inject, fault: heatsink_degraded, target: fpga, magnitude: 6.0}
+ground_truth:
+  - {fault: heatsink_degraded, target: fpga, magnitude: 6.0, unit: x resistance, t_s: 120}

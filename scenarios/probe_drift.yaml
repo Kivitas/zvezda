@@ -1,0 +1,11 @@
+id: probe_drift
+name: Payload probe drift
+description: >
+  The payload temperature probe drifts at +1.5 degC/min; the IR array on the payload
+  keeps reading the true temperature.
+duration_s: 900
+seed: 1
+events:
+  - {t_s: 120, action: inject, fault: probe_drift, target: payload, magnitude: 1.5}
+ground_truth:
+  - {fault: probe_drift, target: payload, magnitude: 1.5, unit: degC/min, t_s: 120}

@@ -2,7 +2,7 @@
 name = "zvezda"
 version = "0.0.1"
 requires-python = ">=3.12"
-dependencies = ["numpy", "scipy", "pyyaml", "fastapi", "uvicorn", "mcap", "protobuf>=7.35.1", "paho-mqtt"]
+dependencies = ["numpy", "scipy", "pyyaml", "fastapi", "uvicorn", "websockets", "mcap", "protobuf>=7.35.1", "paho-mqtt"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "grpcio-tools", "httpx"]

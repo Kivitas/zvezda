@@ -1,0 +1,11 @@
+id: parasitic_load
+name: Parasitic load on 5 V
+description: >
+  A hidden 0.4 W load appears on bus_5v (20 % above commanded, below the 0.5 W onboard
+  overcurrent margin), so only the ground twin/anomaly engine (L3) can see it.
+duration_s: 900
+seed: 1
+events:
+  - {t_s: 120, action: inject, fault: parasitic_load, target: bus_5v, magnitude: 0.4}
+ground_truth:
+  - {fault: parasitic_load, target: bus_5v, magnitude: 0.4, unit: W, t_s: 120}

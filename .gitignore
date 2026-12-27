@@ -30,3 +30,4 @@ deploy/mosquitto/*.passwd
 .vscode/*
 !.vscode/extensions.json
 .DS_Store
+recordings/tmp/
