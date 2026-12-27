@@ -3,6 +3,6 @@
 # null = unrestricted, 0 = shed, >0 = reduced (commands are clamped to this value).
 BOOT:     {default: 0.0, caps: {bus_3v3: null, bus_5v: null}}
 NOMINAL:  {default: null}
-DEGRADED: {default: null}
+DEGRADED: {default: null}   # no mode caps; loads heating a blind node are shed/held by the supervisor (supervisor.yaml isolation)
 SAFE:     {default: 0.0, caps: {bus_3v3: null, bus_5v: 1.0, heater_1: 0.0, payload: 0.0}}
 SURVIVAL: {default: 0.0, caps: {bus_3v3: null}}

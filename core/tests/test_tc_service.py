@@ -112,14 +112,14 @@ def test_ZV_CMD_012_survival_accepts_only_mode_recover():
 def test_ZV_FDIR_021_recovery_by_telecommand_only_when_no_breach():
     sup, tc = make()
     assert stages(tc.submit("MODE_RECOVER", {}, 1)[1]) == ["REJECTED"]
-    sup.rules["thermal"]["debounce_samples"] = 1
     def read(t, c):
         sup.process(Envelope("sim", SourceKind.SIM, 0, t, ThermalReading("radio", c)))
 
-    read(S, 75.0)
+    read(S, 75.0)   # first sample above red trips at once (fail-safe)
     assert stages(tc.submit("MODE_RECOVER", {}, 2 * S)[1]) == ["REJECTED"]
-    read(3 * S, 40.0)
-    assert stages(tc.submit("MODE_RECOVER", {}, 4 * S)[1])[-1] == "COMPLETED"
+    read(20 * S, 40.0)   # plausible cooling rate (< max_rate_c_per_s): source stays trusted
+    assert not sup.isolated
+    assert stages(tc.submit("MODE_RECOVER", {}, 21 * S)[1])[-1] == "COMPLETED"
     assert sup.mode is Mode.NOMINAL
 
 
@@ -150,3 +150,41 @@ def test_ZV_CMD_014_deterministic_ids_and_reports():
 
     a, b = run(), run()
     assert a == b and a[0] == [1, 2, 3]
+
+
+def test_ZV_CMD_015_arm_is_honoured_for_non_hazardous_commands():
+    _, tc = make()
+    args = {"group": "payload", "power_w": 1.0}
+    tc_id, out = tc.submit("SET_LOAD", args, S, step="arm")
+    assert stages(out) == ["ARMED"] and loads(out) == {}
+    _, out = tc.submit("SET_LOAD", {"tc_id": tc_id}, 2 * S)
+    assert stages(out) == ["ACCEPTED", "STARTED", "COMPLETED"] and loads(out) == {"payload": 1.0}
+    tc_id, _ = tc.submit("FAULT_CLEAR", {"fault": "x"}, 3 * S, step="arm")
+    assert stages(tc.tick(14 * S)) == ["EXPIRED"]
+
+
+def test_ZV_CMD_001_hardware_mode_every_load_and_fault_command_needs_arm_switch():
+    sup, tc = make(hardware_mode=True)
+    sup.rules["heartbeat"]["timeout_s"] = 1e3
+    for cmd, args in (("SET_LOAD", {"group": "payload", "power_w": 1.8}),
+                      ("SET_LOAD", {"group": "bus_5v", "power_w": 2.5}),
+                      ("FAULT_CLEAR", {"fault": "x"})):
+        _, out = tc.submit(cmd, args, S)
+        assert stages(out) == ["REJECTED"] and loads(out) == {}, cmd
+        assert "arm switch" in out[-1].payload.detail
+    tc.arm_switch_on = True
+    assert loads(tc.submit("SET_LOAD", {"group": "payload", "power_w": 1.8}, S)[1]) == {"payload": 1.8}
+    tc_id, _ = tc.submit("HEATER_ENABLE", {"on": True}, S, step="arm")
+    assert loads(tc.execute(tc_id, 2 * S)) == {"heater_1": 1.0}
+    tc.arm_switch_on = False
+    # switching loads off is always allowed (fail-safe)
+    assert loads(tc.submit("HEATER_ENABLE", {"on": False}, 3 * S)[1]) == {"heater_1": 0.0}
+    assert loads(tc.submit("SET_LOAD", {"group": "payload", "power_w": 0.0}, 3 * S)[1]) == {"payload": 0.0}
+
+
+def test_ZV_CMD_001_interlock_blind_node_rejects_load_raise():
+    sup, tc = make()
+    sup.process(Envelope("sim.probe.payload", SourceKind.SIM, 0, S, ThermalReading("payload", float("nan"))))
+    assert sup.blind_nodes() == ["payload"] and sup.commanded["payload"] == 0.0
+    _, out = tc.submit("SET_LOAD", {"group": "payload", "power_w": 1.0}, 2 * S)
+    assert stages(out) == ["REJECTED"] and "no valid temperature source" in out[-1].payload.detail

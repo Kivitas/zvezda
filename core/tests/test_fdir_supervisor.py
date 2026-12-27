@@ -81,19 +81,46 @@ def test_ZV_FDIR_012_self_test_outcomes():
     assert loads(out) == {"bus_5v": 0.0, "heater_1": 0.0, "payload": 0.0}
 
 
-def test_ZV_FDIR_001_red_limit_cuts_heater_within_1s_host_disconnected():
+S = 1_000_000
+PROBE = "sim.probe.battery"
+
+
+@pytest.mark.parametrize("breach_s", [10.001, 10.5, 10.999])
+def test_ZV_FDIR_001_red_limit_cuts_heater_within_1s_at_1hz_host_disconnected(breach_s):
+    """Real probe rate (1 Hz), no ground segment, host heartbeat stopped at 8 s."""
     sup = Supervisor.from_config()
-    sup.process(env(0, LoadCommand("heater_1", 1.0)))
-    breach = 10 * DT
-    for i in range(1, 30):
-        t = i * DT
-        out = sup.process(temp(t, "battery", 46.0 if t >= breach else 30.0))
-        if "heater_1" in loads(out):
+    sup.process(hb(0))
+    ok, _ = sup.command_load("heater_1", 1.0, 0, authorised=True)   # TC-approved heater on
+    assert ok
+    breach = round(breach_s * S)
+    cut = None
+    for i in range(1, 13):
+        t = i * S
+        if t <= 8 * S:
+            sup.process(hb(t))
+        # truth crosses red (45 C) at `breach`; the probe sees it at its next 1 Hz sample
+        out = sup.process(env(t, ThermalReading("battery", 45.5 if t >= breach else 44.5), PROBE))
+        if loads(out).get("heater_1") == 0.0:
+            cut = t
             break
-    assert loads(out)["heater_1"] == 0.0 and loads(out)["payload"] == 0.0
-    assert t - breach < 1_000_000
+    assert cut is not None and cut - breach < S
+    assert "FDIR_LIMIT_RED" in codes(out) and "FDIR_HOST_LOST" not in codes(out)
+    assert loads(out)["payload"] == 0.0 and sup.mode is Mode.SAFE
+
+
+def test_ZV_FDIR_001_persistence_is_time_based():
+    """At 10 Hz a breach must persist persist_s (0.5 s = 5 samples); at 1 Hz one sample trips."""
+    sup = booted()
+    sup.process(env(0, ThermalReading("battery", 44.8), PROBE))
+    for i in range(1, 5):
+        out = sup.process(env(i * DT, ThermalReading("battery", 45.2), PROBE))
+        assert "FDIR_LIMIT_RED" not in codes(out)
+    out = sup.process(env(5 * DT, ThermalReading("battery", 45.2), PROBE))
+    assert "FDIR_LIMIT_RED" in codes(out) and sup.mode is Mode.SAFE
+    sup = booted()
+    sup.process(env(0, ThermalReading("battery", 44.8), PROBE))
+    sup.process(env(S, ThermalReading("battery", 45.1), PROBE))
     assert sup.mode is Mode.SAFE
-    assert {"FDIR_LIMIT_RED", "FDIR_LOAD_SHED"} <= set(codes(out))
 
 
 def test_ZV_FDIR_013_debounce_and_yellow():
@@ -101,9 +128,34 @@ def test_ZV_FDIR_013_debounce_and_yellow():
     out = sup.process(temp(DT, "battery", 36.0))
     assert codes(out) == ["FDIR_LIMIT_YELLOW"] and out[0].payload.level == "L1"
     assert set(out[0].payload.data) == {"channel", "value", "limit", "action"}
-    for i, c in enumerate([46, 46, 30, 46, 46], start=2):
+    sup = booted()
+    sup.process(temp(DT, "battery", 44.8))
+    for i, c in enumerate([45.2, 45.2, 44.9, 45.2, 45.2, 44.9], start=2):
         sup.process(temp(i * DT, "battery", c))
     assert sup.mode is Mode.NOMINAL
+
+
+def test_ZV_FDIR_023_alternating_sources_do_not_reset_each_other():
+    """Probe (1 Hz) reads hot, IR (0.5 Hz) reads cool: the hot source still trips (fail-safe)."""
+    sup = booted()
+    out = []
+    for i in range(1, 6):
+        t = i * S
+        sup.process(hb(t))
+        out += sup.process(env(t, ThermalReading("battery", 46.0 if i >= 3 else 40.0), PROBE))
+        if i % 2 == 0:
+            out += sup.process(env(t + 1, ThermalReading("battery", 40.0), "sim.ir_array"))
+        if i == 3:
+            assert sup.mode is Mode.SAFE   # first hot probe sample
+    assert "FDIR_LIMIT_RED" in codes(out) and sup.hot_nodes() == ["battery"]
+    # 10 Hz interleaved sources: hot source persists 0.5 s on its own count
+    sup = booted()
+    for i in range(12):
+        sup.process(env(i * DT, ThermalReading("payload", 60.2 if i else 59.8), "a"))
+        sup.process(env(i * DT + 1, ThermalReading("payload", 50.0), "b"))
+        if i < 4:
+            assert sup.mode is Mode.NOMINAL
+    assert sup.mode is Mode.SAFE
 
 
 def test_ZV_FDIR_002_host_loss_over_5s_goes_safe():
@@ -180,15 +232,123 @@ def test_ZV_FDIR_018_critical_battery_goes_survival_via_safe():
     assert sup.commanded["bus_5v"] == 0.0 and sup.commanded["bus_3v3"] == 0.8
 
 
-def test_ZV_FDIR_019_l0_event_isolates_and_protection_stays_on():
+def _heated_battery(sup, probe_stuck_at_s, ir=False, until_s=120):
+    """Closed loop: the battery truth heats while heater_1 is commanded on; the probe freezes."""
+    truth = 30.0
+    frozen = None
+    out = []
+    for i in range(1, until_s + 1):
+        t = i * S
+        sup.process(hb(t))
+        truth += 0.12 * sup.commanded["heater_1"]       # 0.12 C/s per W (exaggerated for test speed)
+        if i >= probe_stuck_at_s and frozen is None:
+            frozen = round(truth / 0.0625) * 0.0625
+        noise = 0.0625 * (i % 3 - 1)                    # quantised probe noise
+        reading = frozen if frozen is not None else round(truth / 0.0625) * 0.0625 + noise
+        out += sup.process(env(t, ThermalReading("battery", reading), PROBE))
+        if ir and i % 2 == 0:
+            out += sup.process(env(t + 1, ThermalReading("battery", truth + 0.1 * (i % 3 - 1)), "sim.ir_array"))
+    return truth, out
+
+
+def test_ZV_FDIR_019_stuck_probe_on_heated_battery_goes_safe_without_ground():
     sup = booted()
-    ev = Event("PLAUS_STUCK", Severity.MEDIUM, "thermal", "thermal.battery", "stuck", "L0")
-    out = sup.process(env(DT, ev, "ground.anomaly"))
+    assert sup.command_load("heater_1", 1.0, 0, authorised=True)[0]
+    truth, out = _heated_battery(sup, probe_stuck_at_s=10)
+    iso = [e for e in out if isinstance(e.payload, Event) and e.payload.code == "FDIR_ISOLATE"]
+    assert iso and iso[0].payload.data["action"] == "safe"
+    assert iso[0].t_aligned_us <= (10 + 31) * S            # stuck_s = 30 s at 1 Hz
+    assert sup.mode is Mode.SAFE and sup.commanded["heater_1"] == 0.0
+    assert "thermal.battery" in sup.isolated and sup.blind_nodes() == ["battery"]
+    assert truth < 45.0                                    # heater went off before the real node overheated
+    ok, blocked = sup.command_load("heater_1", 1.0, 200 * S, authorised=True)
+    assert not ok and codes(blocked) == ["FDIR_CMD_BLOCKED"]
+
+
+def test_ZV_FDIR_019_stuck_probe_with_valid_ir_keeps_protection():
+    """With a second valid source the node is not blind: the IR array still trips red."""
+    sup = booted()
+    assert sup.command_load("heater_1", 1.0, 0, authorised=True)[0]
+    truth, out = _heated_battery(sup, probe_stuck_at_s=10, ir=True, until_s=200)
+    assert "thermal.battery@sim.probe.battery" in sup.isolated and sup.blind_nodes() == []
+    red = [e for e in out if isinstance(e.payload, Event) and e.payload.code == "FDIR_LIMIT_RED"]
+    assert red and sup.mode is Mode.SAFE and sup.commanded["heater_1"] == 0.0
+    assert truth < 45.0 + 0.12 * 2.5                       # cut within one IR period of the breach
+
+
+def test_ZV_FDIR_019_blind_non_critical_node_sheds_its_loads_and_blocks_raises():
+    sup = booted()
+    out = sup.process(env(DT, ThermalReading("payload", float("nan")), "sim.probe.payload"))
+    assert codes(out)[0] == "FDIR_ISOLATE" and out[0].payload.data["action"] == "shed"
+    assert loads(out) == {"payload": 0.0} and sup.mode is Mode.DEGRADED
+    out = sup.process(env(2 * DT, LoadCommand("payload", 1.0), "ground"))
+    assert codes(out) == ["FDIR_CMD_BLOCKED"] and loads(out) == {}
+    ok, out = sup.command_load("payload", 1.0, 3 * DT, authorised=True)
+    assert not ok and "no valid temperature source" in out[0].payload.message
+    assert sup.command_load("payload", 0.0, 4 * DT)[0]      # reductions always allowed
+    out = sup.process(env(5 * DT, ThermalReading("payload", float("nan")), "sim.probe.payload"))
+    assert codes(out) == []                                 # latched, no repeat
+
+
+def test_ZV_FDIR_019_nan_battery_goes_safe():
+    sup = booted()
+    out = sup.process(env(DT, ThermalReading("battery", float("nan")), PROBE))
+    assert "FDIR_ISOLATE" in codes(out) and sup.mode is Mode.SAFE and loads(out)["heater_1"] == 0.0
+
+
+def test_ZV_FDIR_024_onboard_range_and_rate_checks():
+    sup = booted()
+    sup.process(env(0, ThermalReading("payload", 30.0), "a"))
+    sup.process(env(0, ThermalReading("payload", 30.0), "b"))
+    out = sup.process(env(S, ThermalReading("payload", 300.0), "a"))       # out of range, not a breach
     assert codes(out) == ["FDIR_ISOLATE"] and sup.mode is Mode.DEGRADED
+    out = sup.process(env(S, ThermalReading("payload", 50.0), "b"))         # 20 C/s jump
+    assert codes(out)[0] == "FDIR_ISOLATE" and sup.blind_nodes() == ["payload"]
+    assert sup.hot_nodes() == []
+
+
+def test_ZV_FDIR_025_external_l0_is_advisory_and_protection_stays_on():
+    sup = booted()
+    ev = Event("PLAUS_STUCK", Severity.MEDIUM, "thermal", "thermal.payload", "stuck", "L0")
+    out = sup.process(env(DT, ev, "ground.anomaly"))
+    assert codes(out)[0] == "FDIR_ISOLATE" and sup.mode is Mode.DEGRADED and loads(out) == {"payload": 0.0}
     assert sup.process(env(2 * DT, ev, "ground.anomaly")) == []
-    for i in range(3, 6):
-        sup.process(temp(i * DT, "battery", 50.0))
+    sup.process(env(3 * DT, ThermalReading("payload", 61.0), "sim.probe.payload"))
+    assert sup.mode is Mode.SAFE           # ground advisory never removes onboard protection
+    sup = booted()
+    sup.rules["isolation"]["accept_external_l0"] = False
+    assert sup.process(env(DT, ev, "ground.anomaly")) == [] and sup.mode is Mode.NOMINAL
+    ev = Event("PLAUS_RATE", Severity.MEDIUM, "thermal", "thermal.battery", "rate", "L0", {"source_id": PROBE})
+    sup = booted()
+    sup.process(env(0, ThermalReading("battery", 30.0), "sim.ir_array"))
+    sup.process(env(DT, ev, "ground.anomaly"))
+    assert f"thermal.battery@{PROBE}" in sup.isolated and sup.mode is Mode.DEGRADED
+
+
+def test_ZV_FDIR_026_raw_load_commands_cannot_bypass_tc_interlocks():
+    sup = booted()
+    for group, w in (("heater_1", 1000.0), ("heater_1", 1.0), ("payload", 3.0), ("bus_5v", 11.0)):
+        out = sup.process(env(DT, LoadCommand(group, w), "api"))
+        assert codes(out) == ["FDIR_CMD_BLOCKED"] and loads(out) == {}, (group, w)
+        assert out[0].payload.data["action"] == "blocked"
+    assert sup.commanded["heater_1"] == 0.0
+    assert loads(sup.process(env(DT, LoadCommand("payload", 2.0), "api"))) == {"payload": 2.0}
+    assert sup.command_load("heater_1", 1.0, 2 * DT, authorised=True)[0]
+    assert sup.command_load("payload", 3.0, 2 * DT, authorised=True)[0]
+    sup = booted()
+    sup.process(env(0, ThermalReading("payload", 59.0), "p"))
+    sup.process(env(DT, LoadCommand("payload", 0.5), "api"))
+    sup.process(env(S, ThermalReading("payload", 60.5), "p"))
     assert sup.mode is Mode.SAFE
+    ok, out = sup.command_load("payload", 1.0, 2 * S, authorised=True)
+    assert not ok and codes(out) == ["FDIR_CMD_BLOCKED"]
+
+
+def test_ZV_FDIR_002_heartbeat_key_presence_counts():
+    sup = booted()
+    for i in range(1, 20):
+        sup.process(env(i * S, Housekeeping({"ground_heartbeat": 0}), "ground"))
+    assert sup.mode is Mode.NOMINAL
 
 
 def test_ZV_FDIR_020_deterministic_with_contiguous_seq():
@@ -213,3 +373,14 @@ def test_ZV_FDIR_022_breach_during_boot_enters_safe_after_self_test():
     assert sup.mode is Mode.BOOT
     sup.run_self_test(True, 3 * DT)
     assert sup.mode is Mode.SAFE
+
+
+def test_ZV_FDIR_022_critical_during_boot_goes_survival_without_auto_self_test():
+    sup = Supervisor.from_config()
+    sup.rules["self_test"]["auto"] = False
+    out = []
+    for i in range(3):
+        out += sup.process(temp(i * DT, "battery", 56.0))
+    assert sup.mode is Mode.SURVIVAL
+    assert loads(out)["heater_1"] == 0.0 and loads(out)["bus_5v"] == 0.0
+    assert sup.run_self_test(True, 3 * DT) == [] and sup.mode is Mode.SURVIVAL

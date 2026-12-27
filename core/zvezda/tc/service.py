@@ -33,10 +33,14 @@ class Telecommand:
 class TcService:
     """Accepts telecommands and executes them through the onboard supervisor.
 
-    ``hardware_mode`` marks every heater/load/fault command as hardware-targeted;
-    ``arm_switch_on`` mirrors the physical arm switch. tc ids count up from 1.
-    Loads are applied through the supervisor, so the returned ``LoadCommand``
-    envelopes are already policy-checked.
+    ``hardware_mode`` marks every heater/load/fault command as hardware-targeted:
+    then every fault command (FAULT_INJECT / FAULT_CLEAR) and every load increase
+    (SET_LOAD, HEATER_ENABLE) needs ``arm_switch_on`` (plan.md section 15), whether
+    hazardous or not. Load reductions are always allowed, so a heater can be switched
+    off with the switch off (fail-safe). ``arm_switch_on`` mirrors the physical arm
+    switch. tc ids count up from 1. Loads are applied through the supervisor
+    (``command_load(..., authorised=True)``), so the returned ``LoadCommand``
+    envelopes are already policy- and interlock-checked.
     """
 
     def __init__(self, supervisor: Supervisor, config: str | Path = FDIR_CONFIG_DIR / "tc.yaml",
@@ -57,9 +61,11 @@ class TcService:
                step: str = "execute") -> tuple[int, list[Envelope]]:
         """Entry point for the HTTP API. ``step`` is "arm" or "execute".
 
-        Non-hazardous commands run at once. A hazardous command needs ``step="arm"``
-        and then ``step="execute"`` with either ``args={"tc_id": n}`` or the same
-        command and arguments.
+        ``step="execute"`` runs a non-hazardous command at once; a hazardous one is
+        REJECTED unless it was armed. ``step="arm"`` always arms (reports ARMED), for
+        hazardous and non-hazardous commands alike, and nothing runs until
+        ``step="execute"`` with either ``args={"tc_id": n}`` or the same command and
+        arguments, within the arm timeout.
         """
         args = dict(args or {})
         tc_id = args.pop("tc_id", None)
@@ -77,7 +83,7 @@ class TcService:
         why = self._validate(cmd)
         if why:
             return self._refuse_new(why, t_us)
-        if step == "arm" and self.is_hazardous(cmd):
+        if step == "arm":
             return self.arm(cmd, t_us)
         if self.is_hazardous(cmd):
             return self._refuse_new(f"{command} is hazardous: arm first", t_us)
@@ -180,17 +186,22 @@ class TcService:
         if sup.mode is Mode.SURVIVAL:
             return "only MODE_RECOVER is accepted in SURVIVAL"
         load = self._load_request(cmd)
+        raise_ = False
         if load and load[1] > 0:
             group, power = load
+            raise_ = power > sup.commanded[group]
             if group in sup.faulted_groups:
                 return f"{group} is switched off after a fault"
             if sup.policy.is_shed(sup.mode, group):
                 return f"{group} is shed in {sup.mode.value}"
-            hot = set(sup.hot_nodes()) & set(sup.limits.group_nodes[group])
-            if hot and power > sup.commanded[group]:
-                return f"red limit on {', '.join(sorted(hot))}"
-        if self.is_hazardous(cmd) and self._targets_hardware(cmd) and not self.arm_switch_on:
-            return "physical arm switch is off"
+            why = sup.load_interlock(group, power, authorised=True)
+            if why:
+                return why
+        if not self.arm_switch_on:
+            if self.hardware_mode and (cmd.name in ("FAULT_INJECT", "FAULT_CLEAR") or raise_):
+                return "physical arm switch is off"
+            if self.is_hazardous(cmd) and self._targets_hardware(cmd):
+                return "physical arm switch is off"
         return ""
 
     def _run(self, cmd: Telecommand, tc_id: int, t_us: int) -> list[Envelope]:
@@ -198,7 +209,7 @@ class TcService:
         failure = ""
         load = self._load_request(cmd)
         if load:
-            accepted, envs = self.supervisor.command_load(*load, t_us)
+            accepted, envs = self.supervisor.command_load(*load, t_us, authorised=True)
             out += envs
             failure = "" if accepted else "load limited by mode policy"
         elif cmd.name == "MODE_RECOVER":
