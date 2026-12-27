@@ -1,0 +1,357 @@
+# ZVEZDA Machine Autopsy -- fault signature library (plan.md section 8.2).
+#
+# The autopsy turns an incident (the anomaly Events plus the surrounding telemetry)
+# into ONE fixed vector of DISCRETE features (listed under `features:` below, all
+# computed in core/zvezda/autopsy/features.py). Every fault below says, per feature,
+# which values it expects. The ranking is naive Bayes:
+#
+#   P(value | fault) = (strength * w(value) + alpha) / (strength + alpha * n_values)
+#
+# where w(value) is the (normalised) weight the signature gives that value (0 if not
+# listed). A feature a signature does not mention is "don't care": flat likelihood
+# 1/n_values, i.e. it neither helps nor hurts that fault. The UNKNOWN class uses flat
+# likelihoods for every feature, so it wins when no signature matches well.
+# An observed value of `na` ("not applicable / no data", e.g. no second sensor for a
+# cross-check) is treated as MISSING: that feature is skipped for every class, the
+# standard naive-Bayes treatment of missing data. Signatures therefore never list `na`.
+# Posteriors are tempered (log-likelihood / temperature) because naive Bayes over
+# correlated features is over-confident; `temperature` is the calibration knob and
+# should be re-fitted on the training scenario set (never on the held-out set).
+version: 1
+
+model:
+  alpha: 1.0              # Laplace pseudo-count added to every value
+  strength: 10.0          # pseudo-observations standing behind each signature
+  temperature: 1.6        # >1 softens over-confident naive-Bayes posteriors
+  unknown_prior: 0.06     # prior mass of the explicit UNKNOWN class
+  min_feature_weight: 0.0 # weights below this are treated as 0
+  key_strength: 300.0     # pseudo-observations behind a fault's key (defining) features
+
+# Thresholds used by feature extraction (units in the key name).
+thresholds:
+  simultaneous_s: 3.0           # power/thermal alarms closer than this are "simultaneous"
+  power_small_rel: 0.12         # |power residual| / commanded below this is "small"
+  power_small_abs_w: 0.6        # used when no commanded value is known
+  spread_few_max: 3             # 2..3 alarmed thermal nodes = few, >3 = many
+  comove_z: 1.5                 # neighbour mean |z| (same sign) counted as co-moving
+  cross_check_tol_c: 2.5        # two sources on one node further apart than this disagree
+  noise_ratio_high: 2.5         # robust sigma of whitened first differences above this = noisy
+  noise_ratio_low: 0.2          # RMS of whitened first differences below this = flat-lined
+  step_frac: 0.15               # residual reaches 50 % of peak within this fraction of the window = step
+  saturating_ratio: 0.45        # late slope / early slope below this = saturating
+  min_trend_samples: 8
+  pre_window_s: 300.0           # context taken before the first alarm
+  post_window_s: 120.0          # context taken after the last alarm
+
+# ---------------------------------------------------------------- feature domain
+# `values` lists every value the feature can take, with the plain-words phrase used
+# in the report's "evidence for / against".
+features:
+  power_dir:
+    description: Direction of anomaly alarms on power channels (measured - commanded).
+    values:
+      none: power channels within band
+      pos: power above commanded
+      neg: power below commanded
+      mixed: power alarms in both directions
+  power_mag:
+    description: Size of the power residual relative to the commanded load (na without power alarm).
+    values:
+      na: no power alarm
+      small: small power excess/deficit (< ~12 % of commanded)
+      large: large power excess/deficit
+  thermal_dir:
+    description: Direction of anomaly alarms on thermal channels (measured - twin).
+    values:
+      none: thermal channels within band
+      pos: temperature above twin
+      neg: temperature below twin
+      mixed: thermal alarms in both directions
+  order:
+    description: Which channel class raised the first anomaly alarm (power vs thermal).
+    values:
+      na: only one channel class alarmed
+      power_first: power alarmed before thermal
+      thermal_first: thermal alarmed before power
+      simultaneous: power and thermal alarmed together
+  thermal_spread:
+    description: How many thermal nodes alarmed.
+    values:
+      none: no thermal node alarmed
+      single: a single thermal node alarmed
+      few: two or three thermal nodes alarmed
+      many: many thermal nodes alarmed
+  primary_role:
+    description: Role (from the topology) of most alarmed thermal nodes (na without thermal alarm).
+    values:
+      na: no thermal node alarmed
+      load: alarmed node is an electrical load (board/unit)
+      regulator: alarmed node is the regulator
+      battery: alarmed node is the battery
+      exterior: alarmed nodes are panels/radiator (exterior)
+      structure: alarmed node is the structure
+  thermal_on_fired_bus:
+    description: Are the alarmed thermal nodes heated by the power channel that alarmed?
+    values:
+      na: power and thermal did not both alarm
+      "yes": heated nodes sit on the bus that alarmed
+      "no": heated nodes are not on the bus that alarmed
+  neighbour_comove:
+    description: Do conductive neighbours of the first thermal node move the same way?
+    values:
+      na: no neighbour data
+      "yes": neighbouring nodes move the same way
+      "no": neighbouring nodes stay normal
+  cross_check:
+    description: Second measurement of an alarmed node (IR array / other probe) agrees?
+    values:
+      na: no independent second measurement
+      agree: independent measurement agrees (IR also shows it)
+      disagree: independent measurement disagrees with the probe
+  thermal_trend:
+    description: Shape of the first alarmed thermal residual since onset.
+    values:
+      na: too few samples / no thermal alarm
+      step: abrupt step
+      saturating: rise that levels off (thermal time constant)
+      linear: steady drift that does not level off
+  plaus:
+    description: Most prominent plausibility (L0) check that fired.
+    values:
+      none: no plausibility check fired
+      stuck: a value stopped changing (stuck)
+      seq_gap: samples missing (sequence gap)
+      range: value outside physical range
+      rate: implausible rate of change
+  noise:
+    description: Sample-to-sample scatter of alarmed residuals vs in-control (=1).
+    values:
+      low: residual scatter near zero (flat-lined signal)
+      normal: residual scatter normal
+      high: residual scatter much higher than normal
+  load_change:
+    description: Did a commanded load change in the incident window?
+    values:
+      none: no commanded load change
+      changed: a commanded load changed
+
+# ---------------------------------------------------------------- topology
+# Mirrors config/thermal/spacecraft.yaml (read as data; the integration step can pass
+# meta["topology"] or Topology.from_thermal_yaml(...) to keep them in sync).
+topology:
+  nodes:
+    structure: {role: structure, subsystem: Structure}
+    battery:   {role: battery,   subsystem: Battery / power storage}
+    regulator: {role: regulator, subsystem: Power distribution}
+    mcu:       {role: load,      subsystem: Avionics (OBC)}
+    fpga:      {role: load,      subsystem: Avionics (FPGA)}
+    radio:     {role: load,      subsystem: Communications}
+    payload:   {role: load,      subsystem: Payload}
+    radiator:  {role: exterior,  subsystem: Thermal control (radiator)}
+    panel_pz:  {role: exterior,  subsystem: Panels / environment}
+    panel_nz:  {role: exterior,  subsystem: Panels / environment}
+    panel_px:  {role: exterior,  subsystem: Panels / environment}
+    panel_nx:  {role: exterior,  subsystem: Panels / environment}
+  links:
+    - [battery, structure]
+    - [regulator, structure]
+    - [regulator, battery]
+    - [mcu, structure]
+    - [fpga, structure]
+    - [fpga, mcu]
+    - [radio, structure]
+    - [payload, structure]
+    - [radiator, structure]
+    - [panel_pz, structure]
+    - [panel_nz, structure]
+    - [panel_px, structure]
+    - [panel_nx, structure]
+  load_groups:              # group -> nodes that dissipate its commanded power
+    bus_5v: [fpga, radio]
+    bus_3v3: [mcu, fpga]
+    heater_1: [battery]
+    payload: [payload]
+  # Nodes whose heat follows ANY bus current (conversion / I^2R losses). Used only to
+  # decide whether alarms belong to one incident component (see features.split_components).
+  electrically_coupled: [regulator, battery]
+
+# ---------------------------------------------------------------- signatures
+# features:     {feature: value | [values] | {value: weight}}; weights are normalised.
+#               Unlisted features are "don't care" (flat).
+# key_features: defining features. They use model.key_strength instead of model.strength,
+#               so contradicting one costs ~25x more than an ordinary feature (a near-veto).
+#               This is what lets UNKNOWN win when an incident contradicts what defines
+#               every library fault.
+faults:
+  parasitic_load:
+    name: Parasitic load on power bus
+    kind: fault
+    prior: 1.0
+    description: >
+      An unintended load draws current on a bus. The power monitor sees it first
+      (measured > commanded), then the nodes heated by that bus warm above the twin.
+    key_features: [power_dir, thermal_dir]
+    features:
+      power_dir: pos
+      power_mag: large
+      thermal_dir: {pos: 0.8, none: 0.2}       # early on, heat may not have shown yet
+      order: {power_first: 0.8, simultaneous: 0.2}
+      thermal_spread: {few: 0.6, single: 0.25, many: 0.15}
+      primary_role: {load: 0.75, regulator: 0.25}
+      thermal_on_fired_bus: {"yes": 0.8}
+      cross_check: {agree: 0.6}
+      thermal_trend: {saturating: 0.45, step: 0.25, linear: 0.15}
+      plaus: none
+      noise: normal
+
+  heatsink_degraded:
+    name: Degraded heatsink / thermal contact
+    kind: fault
+    prior: 1.0
+    description: >
+      The conductive path from one unit to the structure degrades. That node runs
+      hot vs the twin with normal power; other probes and IR agree it is hot.
+    key_features: [power_dir, thermal_dir]
+    features:
+      power_dir: none
+      thermal_dir: pos
+      thermal_spread: single
+      primary_role: {load: 0.6, regulator: 0.2, battery: 0.2}
+      neighbour_comove: {"no": 0.8}
+      cross_check: {agree: 0.7}
+      thermal_trend: {saturating: 0.7, step: 0.15, linear: 0.15}
+      plaus: none
+      noise: normal
+
+  probe_drift:
+    name: Temperature probe drift
+    kind: fault
+    prior: 1.0
+    description: >
+      One probe slowly drifts. Only its channel moves, linearly, while neighbours and
+      the IR array / other probes on the same node stay normal.
+    key_features: [power_dir, thermal_spread, plaus]
+    features:
+      power_dir: none
+      thermal_dir: {pos: 0.5, neg: 0.5}
+      thermal_spread: single
+      neighbour_comove: {"no": 0.8}
+      cross_check: {disagree: 0.7}
+      thermal_trend: {linear: 0.8, saturating: 0.1}
+      plaus: none
+      noise: normal
+
+  sensor_stuck:
+    name: Sensor stuck at a value
+    kind: fault
+    prior: 1.0
+    description: >
+      A sensor output stops changing. The L0 stuck check fires and the residual's
+      sample-to-sample scatter collapses; the residual then follows the twin's motion.
+    key_features: [plaus, noise]
+    features:
+      power_dir: none
+      thermal_dir: {pos: 0.3, neg: 0.3, none: 0.4}
+      thermal_spread: {single: 0.5, none: 0.5}
+      neighbour_comove: {"no": 0.6}
+      # cross_check and thermal_trend are "don't care": a stuck value disagrees with IR
+      # only if the true temperature moves, and the residual's shape is the twin's motion.
+      plaus: stuck
+      noise: {low: 0.8, normal: 0.2}
+
+  sensor_noise_burst:
+    name: Sensor noise burst
+    kind: fault
+    prior: 1.0
+    description: >
+      A sensor becomes very noisy for a while (EMI, loose connector). Residual
+      scatter rises, alarms come in both directions, rate checks fire.
+    key_features: [noise]
+    features:
+      power_dir: {none: 0.8, mixed: 0.2}
+      thermal_dir: {mixed: 0.4, none: 0.2, pos: 0.2, neg: 0.2}
+      thermal_spread: {single: 0.6, none: 0.4}
+      neighbour_comove: {"no": 0.7}
+      plaus: {rate: 0.7, range: 0.1, none: 0.2}
+      noise: high
+
+  sensor_dropout:
+    name: Sensor dropout / telemetry loss
+    kind: fault
+    prior: 1.0
+    aliases: [comms_loss, telemetry_loss]
+    description: >
+      Samples stop arriving from a source (bus error, Wi-Fi gap, unit reset).
+      The sequence-gap check fires; residual channels stay quiet.
+    key_features: [plaus]
+    features:
+      power_dir: none
+      thermal_dir: {none: 0.8, pos: 0.1, neg: 0.1}
+      thermal_spread: {none: 0.8, single: 0.2}
+      thermal_trend: {step: 0.1, linear: 0.1}
+      plaus: seq_gap
+      noise: normal
+
+  battery_resistance_rise:
+    name: Battery internal resistance rise
+    kind: fault
+    prior: 1.0
+    description: >
+      Battery internal resistance rises (ageing, cold cell). Under load the battery
+      warms above the twin (extra I^2R) and bus input power is slightly high.
+    key_features: [primary_role, thermal_dir]
+    features:
+      power_dir: {pos: 0.8, none: 0.2}
+      power_mag: small
+      thermal_dir: pos
+      order: {power_first: 0.35, simultaneous: 0.25, thermal_first: 0.2}
+      thermal_spread: single
+      primary_role: battery
+      thermal_on_fired_bus: {"no": 0.8}
+      cross_check: {agree: 0.6}
+      thermal_trend: {saturating: 0.6, linear: 0.3, step: 0.1}
+      plaus: none
+      noise: normal
+      load_change: {changed: 0.6, none: 0.4}
+
+  regulator_efficiency_drop:
+    name: Regulator efficiency drop
+    kind: fault
+    prior: 1.0
+    description: >
+      The DC/DC converter loses efficiency: it runs hot and draws slightly more input
+      power for the same output. Loads themselves stay normal.
+    key_features: [primary_role, thermal_dir]
+    features:
+      power_dir: {pos: 0.8, none: 0.2}
+      power_mag: small
+      thermal_dir: pos
+      order: {power_first: 0.35, simultaneous: 0.3, thermal_first: 0.15}
+      thermal_spread: single
+      primary_role: regulator
+      thermal_on_fired_bus: {"no": 0.7}
+      cross_check: {agree: 0.6}
+      thermal_trend: {saturating: 0.5, step: 0.3, linear: 0.2}
+      plaus: none
+      noise: normal
+
+  environment:
+    name: Environmental transient (eclipse exit / attitude) -- not a fault
+    kind: environment
+    prior: 1.0
+    aliases: [eclipse_exit_shock, eclipse_exit, environmental]
+    description: >
+      The environment changes faster than the twin's environment model (eclipse exit,
+      attitude change, door opened on the bench). Many exterior nodes move together,
+      power is normal. Classified so operators do not chase a fault that is not there.
+    key_features: [primary_role, power_dir]
+    features:
+      power_dir: none
+      thermal_dir: {pos: 0.5, neg: 0.5}
+      thermal_spread: {many: 0.75, few: 0.25}
+      primary_role: {exterior: 0.85, structure: 0.15}
+      neighbour_comove: {"yes": 0.8}
+      cross_check: {agree: 0.6}
+      thermal_trend: {saturating: 0.5, step: 0.4, linear: 0.1}
+      plaus: none
+      noise: normal
