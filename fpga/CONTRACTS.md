@@ -64,14 +64,28 @@ layout** (network order, like the headers), not protobuf. The ground decoder
 | APID | Name | Payload (big-endian) |
 |---|---|---|
 | 0x210 | THERMAL | `u8 node_id, u8 flags, i16 temp` (flags bit0 valid, bit1 range_fail, bit2 rate_fail, bit3 stuck) |
-| 0x211 | POWER | `u8 group_id, u8 flags, u16 power_mw` |
+| 0x211 | POWER | `u8 group_id, u8 flags, u16 power_mw` (flags bit0 valid, bit1 overcurrent, bit2 faulted, bit3 shed, bit4 protected) |
 | 0x220 | EVENT | `u16 code, u8 severity(0 info,1 yellow,2 red), u8 channel_id, i32 value, i32 limit` |
 | 0x221 | MODE | `u8 from_mode, u8 to_mode, u16 reason_code` |
 | 0x230 | HK | `u8 mode, u8 load_mask, u8 shed_mask, u8 flags, u16 heater_duty_q10, u16 tmr_mismatch_count, u16 dup_mismatch_count, u16 rx_crc_errors, u32 uptime_s` |
 | 0x240 | TC_ACK | `u16 tc_apid, u16 tc_seq, u8 status(0 accepted,1 completed,2 rejected), u8 reason` |
 | 0x260 | ECHO | `u8 channel, u8 flags, u32 echo_us` |
 | 0x261 | CUSUM | `u8 channel, u8 flags, i16 residual, u32 g_pos, u32 g_neg` |
-| 0x270 | PROBE | `u16 index, u16 count, n×u32 samples` (logic_probe dump chunks) |
+| 0x270 | PROBE | `u16 index, u16 count, n×u32 samples` (logic_probe dump chunks; canonical word layout below) |
+
+Canonical `0x270 PROBE` 32-bit sample word layout (triggerable event bits placed in `[15:0]` for `logic_probe.v`'s `probe_in[15:0] & trigger_mask`):
+
+| Bits | Signal | Notes |
+|---|---|---|
+| `[2:0]` | `mode` | 0 BOOT .. 4 SURVIVAL |
+| `[3]` | `heater_gate` | gated heater enable |
+| `[4]` | `tmr_mismatch` | trigger mask `0x0010` |
+| `[5]` | `dup_mismatch` | trigger mask `0x0020` |
+| `[6]` | `fi_active` | trigger mask `0x0040` |
+| `[7]` | `inject_mode` | 1 in replay-injection mode |
+| `[15:8]` | `tmr_state_a[7:0]` | TMR copy A low byte |
+| `[23:16]` | `tmr_state_b[7:0]` | TMR copy B low byte |
+| `[31:24]` | `tmr_state_c[7:0]` | TMR copy C low byte |
 
 Mode codes: 0 BOOT, 1 NOMINAL, 2 DEGRADED, 3 SAFE, 4 SURVIVAL (same order as `zvezda.fdir.modes`).
 
@@ -82,10 +96,10 @@ Mode codes: 0 BOOT, 1 NOMINAL, 2 DEGRADED, 3 SAFE, 4 SURVIVAL (same order as `zv
 | 0x280 | SET_LOAD | `u8 group_id, u8 authorised, u16 power_mw` |
 | 0x281 | HEARTBEAT | empty |
 | 0x282 | MODE_RECOVER | empty |
-| 0x283 | INJECT_SAMPLE | `u8 kind(0 thermal,1 power,2 residual), u8 id, u16 value (i16 for thermal/residual), u32 t_us` (replay-injection mode) |
-| 0x284 | FAULT_INJECT | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (only when `FAULT_INJECT_EN` parameter = 1) |
+| 0x283 | INJECT_SAMPLE | `u8 kind(0 thermal,1 power,2 residual), u8 id, u16 value (i16 for thermal/residual), u32 t_us` (replay-injection mode; tick advances on `Δt >= SUP_TICK_DIV_MS × 1000 µs`, multi-tick jumps pulse `sup_tick_ms_inj` once) |
+| 0x284 | FAULT_INJECT | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (requires `FAULT_INJECT_EN=1` and `arm_switch=1`; otherwise rejected with `TC_ACK` status 2) |
 | 0x285 | PROBE_ARM | `u16 trigger_mask, u16 pre_samples` |
-| 0x286 | SET_INJECT_MODE | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE) |
+| 0x286 | SET_INJECT_MODE | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE; entering mode clears `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`) |
 
 A TC with a bad CRC is dropped and counted (`rx_crc_errors`); a well-formed TC that fails a check gets
 TC_ACK status 2. Event codes: reuse the names in `zvezda.fdir` (map in `golden/codes.py`, mirrored in
@@ -114,3 +128,16 @@ voter + cocotb with `fault_injector`).
 
 In replay-injection mode the same INJECT_SAMPLE stream gives byte-identical TM from the golden model,
 Icarus, and Verilator. Live asynchronous inputs are not expected to be bit-exact.
+
+## Bring-up & hardware notes
+
+- **Live I²C polling is currently a bring-up stub:** `zvezda_avionics.v` periodically triggers a read
+  from address `0x48` on `hk_tick_live`, but there is no live thermal/power sensor decoding into
+  `supervisor.v` yet. Full closed-loop thermal/power evaluation currently uses `INJECT_SAMPLE`.
+- **Replay multi-tick jumps:** In replay-injection mode, `INJECT_SAMPLE` advances `last_tick_t_us`
+  and pulses `sup_tick_ms_inj` at most **once** per packet when `t_us - last_tick_t_us >= SUP_TICK_DIV_MS × 1000 µs`
+  (jumps spanning multiple ticks are not expanded into multiple pulses).
+- **Board defaults & external passives:** `boards/icebreaker/top.v` defaults to `FAULT_INJECT_EN(0)`,
+  `SUP_TICK_DIV_MS(500)`, `HB_TIMEOUT_TICKS(11)` (guaranteeing `> 5.0 s` heartbeat timeout without
+  starving the shared tick divider), and `CUSUM_G_W(17)`. Hardware requires an external 10 kΩ
+  pull-down resistor on `arm_switch` and external 2.2–4.7 kΩ pull-ups on `i2c_scl`/`i2c_sda`.

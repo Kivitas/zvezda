@@ -1,0 +1,37 @@
+# Official 1BitSquared iCEBreaker v1.0b/v1.0e (iCE40UP5K-SG48) pinout
+# All pins verified unique across SG48 package.
+
+# 12 MHz onboard oscillator
+set_io clk          35
+
+# Onboard button (active-low manual reset)
+set_io -pullup yes btn_n  10
+
+# FTDI UART (host link, 115200 8N1)
+set_io uart_rx      6
+set_io uart_tx      9
+
+# Onboard status LEDs (active-low)
+set_io ledr_n       11
+set_io ledg_n       37
+
+# PMOD1A: heater gate, arm switch, sync PPS, I2C, sonar triggers
+set_io heater_gate      4    # P1A1
+# HARDWARE REQUIREMENT: fit an external 10 kOhm pull-down resistor on arm_switch (P1A2)
+# to GND so a disconnected/floating wire fails safe to disarmed (0); iCE40UP5K lacks
+# internal pull-down resistors.
+set_io arm_switch       2    # P1A2
+set_io sync_pulse       47   # P1A3
+# HARDWARE REQUIREMENT: fit external 2.2-4.7 kOhm pull-up resistors to 3V3 on i2c_scl
+# and i2c_sda. Internal iCE40UP5K pull-ups (~100 kOhm) are only a bench fallback and
+# are too weak for 100 kHz I2C rise times.
+set_io -pullup yes i2c_scl 45  # P1A4 (open-drain via SB_IO)
+set_io -pullup yes i2c_sda 3   # P1A7 (open-drain via SB_IO)
+set_io sonar_trig[0]    48   # P1A8
+set_io sonar_trig[1]    46   # P1A9
+set_io sonar_trig[2]    44   # P1A10
+
+# PMOD1B: sonar echo inputs
+set_io sonar_echo[0]    43   # P1B1
+set_io sonar_echo[1]    38   # P1B2
+set_io sonar_echo[2]    34   # P1B3

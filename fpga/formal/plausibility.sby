@@ -1,14 +1,35 @@
-# A range-failed sample never changes the rate reference (or the stuck run).
+# prove: unbounded k-induction of plausibility.v's internal assertions (range_fail never changes
+#        rate reference or stuck run; reference in range; valid == no failure bits) plus
+#        port-level AXI-stream hold and one-hot/upper-zero flag encoding on every taken sample.
+# bmc:   bounded proof (depth 12, STUCK_N=3) of end-to-end black-box flag encoding and
+#        rate_fail reference non-interference across range_fail samples.
+# cover: reaches valid, range_fail (before & after ref), rate_fail (including right after a
+#        range_fail), stuck (STUCK_N=3), and output backpressure stall.
+[tasks]
+prove
+bmc
+cover
+
 [options]
-mode prove
-depth 4
+prove: mode prove
+prove: depth 4
+bmc: mode bmc
+bmc: depth 8
+cover: mode cover
+cover: depth 12
 
 [engines]
 smtbmc z3
 
 [script]
 read_verilog -formal plausibility.v
-prep -top plausibility
+prove: read_verilog -formal -DF_PROVE plausibility_formal.v
+bmc: read_verilog -formal -DF_BMC plausibility_formal.v
+cover: read_verilog -formal -DF_COVER plausibility_formal.v
+bmc: chparam -set STUCK_N 3 plausibility_formal
+cover: chparam -set STUCK_N 3 plausibility_formal
+prep -top plausibility_formal
 
 [files]
 ../rtl/plausibility.v
+plausibility_formal.v

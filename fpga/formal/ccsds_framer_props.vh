@@ -9,7 +9,45 @@
 
     reg f_past_valid = 1'b0;
     always @(posedge clk) f_past_valid <= 1'b1;
-    always @* if (!f_past_valid) assume (rst);
+    always @* begin
+        if (!f_past_valid)
+            assume (rst);
+`ifdef F_COVER_FULL
+        else begin
+            assume (!rst);
+            assume (m_ready);
+            assume (s_valid);
+            assume (!s_empty);
+            assume (s_last == (n == NMAX - 1'b1));
+        end
+`elsif F_COVER_SEQ
+        else begin
+            assume (!rst);
+            assume (m_ready);
+            assume (s_valid);
+            assume (s_empty);
+            assume (s_last);
+            assume (s_apid == 11'h200);
+            assume (f_slot == 7'h00);
+        end
+`elsif F_COVER_STALL
+        else begin
+            assume (!rst);
+            assume (!m_ready);
+            assume (s_valid);
+            assume (s_empty);
+            assume (s_last);
+        end
+`elsif F_COVER_OVF
+        else begin
+            assume (!rst);
+            assume (s_valid);
+            assume (!s_empty);
+            assume (s_last == (n == NMAX));
+            assume (m_ready);
+        end
+`endif
+    end
 
     function [15:0] f_crc_step;
         input [15:0] c;
@@ -105,7 +143,25 @@
         end
     end
 
+`ifdef F_COVER_FULL
+    always @(posedge clk) begin
+        cover (f_past_valid && m_valid && m_ready && m_last && n == NMAX);
+    end
+`elsif F_COVER_SEQ
+    always @(posedge clk) begin
+        cover (f_past_valid && m_valid && m_last && f_tracked && seq_q == 14'd1);
+    end
+`elsif F_COVER_STALL
+    always @(posedge clk) begin
+        cover (f_past_valid && m_valid && !m_ready);
+    end
+`elsif F_COVER_OVF
+    always @(posedge clk) begin
+        cover (f_past_valid && !rst && overflow);
+    end
+`else
     always @(posedge clk) begin
         cover (f_past_valid && m_valid && m_ready && m_last && n == NMAX);
         cover (f_past_valid && m_valid && m_last && f_tracked && seq_q == 14'd1);
     end
+`endif

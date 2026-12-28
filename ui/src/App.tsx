@@ -12,6 +12,7 @@ import { Panel } from './components/Panel';
 import { TelecommandPanel } from './components/Telecommand';
 import { TelemetryPanel } from './components/Telemetry';
 import { TimelinePanel } from './components/Timeline';
+import { VcdViewer } from './components/VcdViewer';
 import type { DataSource, Model } from './types';
 
 const Twin3D = lazy(() => import('./components/Twin3D'));
@@ -71,31 +72,36 @@ export function App() {
     return <div className="boot">{error ? `Cannot load the spacecraft model, retrying. ${error}` : 'Connecting to ZVEZDA'}</div>;
   }
   return (
-    <div className="app">
-      <Header mock={source.mock} />
-      <ModeStrip />
-      <main className="grid">
-        <div className="col col-left">
-          <ForecastPanel source={source} model={model} />
-          <FaultLab source={source} model={model} />
-        </div>
-        <div className="col col-mid">
-          <Panel title="3D twin" className="area-twin" aside={<span className="muted">Drag to orbit, click a part to inspect it</span>}>
-            <Suspense fallback={<p className="muted">Loading 3D view.</p>}>
-              <Twin3D model={model} />
-            </Suspense>
-          </Panel>
-          <div className="mid-bottom">
-            <TimelinePanel />
-            <IncidentsPanel source={source} />
+    <>
+      <div className="app">
+        <Header mock={source.mock} />
+        <ModeStrip />
+        <main className="grid">
+          <div className="col col-left">
+            <ForecastPanel source={source} model={model} />
+            <FaultLab source={source} model={model} />
           </div>
-        </div>
-        <div className="col col-right">
-          <TelemetryPanel model={model} />
-          <TelecommandPanel source={source} model={model} />
-          <HilPanel />
-        </div>
-      </main>
-    </div>
+          <div className="col col-mid">
+            <Panel title="3D twin" className="area-twin" aside={<span className="muted">Drag to orbit, click a part to inspect it</span>}>
+              <Suspense fallback={<p className="muted">Loading 3D view.</p>}>
+                <Twin3D model={model} />
+              </Suspense>
+            </Panel>
+            <div className="mid-bottom">
+              <TimelinePanel />
+              <IncidentsPanel source={source} />
+            </div>
+          </div>
+          <div className="col col-right">
+            <TelemetryPanel model={model} />
+            <TelecommandPanel source={source} model={model} />
+            <HilPanel />
+          </div>
+        </main>
+      </div>
+      <div style={{ padding: '0 8px 8px' }}>
+        <VcdViewer />
+      </div>
+    </>
   );
 }

@@ -1,4 +1,4 @@
-import type { DataSource, Envelope } from '../types';
+import type { DataSource, Envelope, FpgaUtilization, VcdData } from '../types';
 
 async function req<T>(path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
   const res = await fetch(path, {
@@ -63,3 +63,11 @@ export const httpSource: DataSource = {
     };
   },
 };
+
+export function fetchFpgaVcd(): Promise<VcdData> {
+  return req<VcdData>('/api/fpga/vcd');
+}
+
+export function fetchFpgaUtilization(): Promise<FpgaUtilization> {
+  return req<FpgaUtilization>('/api/fpga/utilization');
+}

@@ -1,7 +1,14 @@
-# Unbounded proof (k-induction).
+# prove: unbounded equivalence with the bit-serial CRC-16/CCITT-FALSE definition (k-induction).
+# cover: confirms multi-byte update, init+data_valid restart, init-only reset, and idle hold.
+[tasks]
+prove
+cover
+
 [options]
-mode prove
-depth 4
+prove: mode prove
+prove: depth 4
+cover: mode cover
+cover: depth 6
 
 [engines]
 smtbmc z3

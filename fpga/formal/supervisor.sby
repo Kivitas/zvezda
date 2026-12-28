@@ -1,0 +1,87 @@
+# prove: unbounded IC3/PDR proof (via ABC) of F1 (all 10 nodes via anyconst
+#        f_node), F2, F3, and ZV-FDIR-003 (arbitrary single-copy TMR corruption)
+#        on supervisor.v with small persistence/timeout counters (control
+#        structure identical to defaults). ABC PDR proves the full invariant in
+#        ~20 s, whereas monolithic smtbmc z3 stalls on step 1 / induction.
+# cover_modes:   NOMINAL, DEGRADED, SAFE, SURVIVAL, and heater_gate==1.
+# cover_f1_trip: F1 thermal red trip (f_node_tripped && !heater_gate && mode==SAFE).
+# cover_f1_rec:  F1 recovery back to NOMINAL after red trip + hysteresis clear.
+# cover_f3:      F3 heartbeat timeout (f_hb_expired && mode==SAFE).
+# cover_tmr:     TMR single-copy mismatch masking and mismatch_count increment.
+#
+# Cover tasks run `smtbmc --nopresat --unroll z3` with `chformal -assert -remove`
+# and dead-cone pruning (sound because `prove` verifies all assertions
+# unconditionally under the single-copy SEU and reset assumptions). `vcd off`
+# avoids ~10 s per trace of VCD dumping; remove it locally when inspecting waveforms.
+[tasks]
+prove
+cover_modes
+cover_f1_trip
+cover_f1_rec
+cover_f3
+cover_tmr
+
+[options]
+prove: mode prove
+prove: depth 20
+cover_modes: mode cover
+cover_modes: depth 4
+cover_modes: vcd off
+cover_f1_trip: mode cover
+cover_f1_trip: depth 5
+cover_f1_trip: vcd off
+cover_f1_rec: mode cover
+cover_f1_rec: depth 6
+cover_f1_rec: vcd off
+cover_f3: mode cover
+cover_f3: depth 6
+cover_f3: vcd off
+cover_tmr: mode cover
+cover_tmr: depth 5
+cover_tmr: vcd off
+
+[engines]
+prove: abc pdr
+cover_modes: smtbmc --nopresat --unroll z3
+cover_f1_trip: smtbmc --nopresat --unroll z3
+cover_f1_rec: smtbmc --nopresat --unroll z3
+cover_f3: smtbmc --nopresat --unroll z3
+cover_tmr: smtbmc --nopresat --unroll z3
+
+[script]
+read_verilog tmr_voter.v
+read_verilog -formal -DFORMAL tmr_reg.v
+prove: read_verilog -formal -DFORMAL supervisor.v
+cover_modes: read_verilog -formal -DFORMAL -DF_COVER_MODES supervisor.v
+cover_f1_trip: read_verilog -formal -DFORMAL -DF_COVER_F1_TRIP supervisor.v
+cover_f1_rec: read_verilog -formal -DFORMAL -DF_COVER_F1_REC supervisor.v
+cover_f3: read_verilog -formal -DFORMAL -DF_COVER_F3 supervisor.v
+cover_tmr: read_verilog -formal -DFORMAL -DF_COVER_TMR supervisor.v
+chparam -set THERM_PERSIST_TICKS 2 -set PWR_PERSIST_TICKS 2 -set HB_TIMEOUT_TICKS 3 -set AUTO_SELF_TEST 1 -set HB_REQUIRE_FROM_BOOT 1 supervisor
+prep -flatten -top supervisor
+prove: chformal -cover -remove
+prove: setundef -anyseq
+cover_modes: chformal -assert -remove
+cover_modes: setattr -unset keep
+cover_modes: delete -output
+cover_f1_trip: chformal -assert -remove
+cover_f1_trip: setattr -unset keep
+cover_f1_trip: delete -output
+cover_f1_rec: chformal -assert -remove
+cover_f1_rec: setattr -unset keep
+cover_f1_rec: delete -output
+cover_f3: chformal -assert -remove
+cover_f3: setattr -unset keep
+cover_f3: delete -output
+cover_tmr: chformal -assert -remove
+cover_tmr: setattr -unset keep
+cover_tmr: delete -output
+opt -full
+
+[files]
+../rtl/tmr_voter.v
+../rtl/tmr_reg.v
+../rtl/supervisor.v
+../rtl/zv_sup_cfg.vh
+../rtl/zv_codes.vh
+supervisor_props.vh

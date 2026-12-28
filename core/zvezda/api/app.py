@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import os
 from collections.abc import AsyncIterator, Mapping
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
@@ -24,6 +26,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from zvezda.anomaly import SHORT_WARMUP_PRESET
+from zvezda.fpga.vcd import parse_vcd
 from zvezda.messages import TcReport
 from zvezda.sim.plant import FAULT_NAMES, REPO_ROOT, SPACECRAFT_YAML
 from zvezda.sim.runner import make_runner
@@ -190,6 +193,113 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
         if p is None:
             raise HTTPException(409, "no run")
         return p.forecast(horizon_s)
+
+    @app.get("/api/fpga/vcd")
+    def fpga_vcd(path: str | None = Query(None)) -> dict[str, Any]:
+        empty: dict[str, Any] = {
+            "available": False,
+            "timescale": "1ns",
+            "tMin": 0,
+            "tMax": 0,
+            "signals": [],
+            "seuMarkers": [],
+        }
+        allowed_roots = ((REPO_ROOT / "recordings").resolve(), (REPO_ROOT / "fpga").resolve())
+        if not path:
+            target = (REPO_ROOT / "recordings" / "fpga_seu_masking.vcd").resolve()
+        else:
+            if "\x00" in path:
+                raise HTTPException(400, "invalid VCD path")
+            candidate = Path(path)
+            target = (candidate if candidate.is_absolute() else (REPO_ROOT / candidate)).resolve()
+            if not any(target.is_relative_to(root) for root in allowed_roots):
+                raise HTTPException(400, "VCD path must stay within recordings/ or fpga/")
+        if not target.is_file():
+            return empty
+        try:
+            parsed = parse_vcd(target)
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, f"failed to parse VCD: {exc}") from exc
+        signals = [
+            {
+                "id": sig["id"],
+                "name": sig["name"],
+                "scope": sig["scope"],
+                "width": sig["width"],
+                "events": [{"t": t, "value": val} for t, val in sig["changes"]],
+            }
+            for sig in parsed["signals"]
+        ]
+        try:
+            source = target.relative_to(REPO_ROOT.resolve()).as_posix()
+        except ValueError:
+            source = target.name
+        return {
+            "available": True,
+            "source": source,
+            "timescale": parsed["timescale"],
+            "tMin": 0,
+            "tMax": parsed["end_time"],
+            "signals": signals,
+            "seuMarkers": parsed["events"],
+        }
+
+    @app.get("/api/fpga/utilization")
+    def fpga_utilization() -> dict[str, Any]:
+        report = (REPO_ROOT / "fpga" / "reports" / "utilization.json").resolve()
+        if not report.is_file():
+            return {"available": False}
+        try:
+            data = json.loads(report.read_text(encoding="utf-8"))
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, f"failed to read utilization report: {exc}") from exc
+        if not isinstance(data, dict):
+            return {"available": True, "data": data}
+
+        def _res(used: Any, avail: Any, pct: Any = None) -> dict[str, Any]:
+            u = int(used or 0)
+            a = int(avail or 0)
+            p = float(pct) if pct is not None else (round(u / a * 100.0, 2) if a > 0 else 0.0)
+            return {"used": u, "available": a, "pct": p}
+
+        lc_total = data.get("ICESTORM_LC_total", 5280)
+        # Prefer placed ICESTORM_LC (the ADR-0005 gate metric); fall back to Yosys SB_LUT4.
+        lc_used = data["ICESTORM_LC"] if "ICESTORM_LC" in data else data.get("SB_LUT4", 0)
+        lc_pct = data.get("ICESTORM_LC_pct") if "ICESTORM_LC" in data else None
+        fmax_raw = data.get("Fmax_mhz", data.get("fmax_mhz"))
+        fmax_mhz = float(fmax_raw) if fmax_raw is not None else None
+        target_mhz = float(data.get("target_mhz", 12.0))
+        timing_met = data.get("timing_met")
+        if timing_met is None and fmax_mhz is not None:
+            timing_met = fmax_mhz >= target_mhz
+        threshold_pct = float(data.get("adr0005_threshold_pct", data.get("threshold_pct", 70.0)))
+        resources = {
+            "luts": _res(lc_used, lc_total, lc_pct),
+            "ffs": _res(data.get("SB_DFF", 0), lc_total),
+            "ebr": _res(data.get("SB_RAM40_4K", 0), data.get("SB_RAM40_4K_total", 30)),
+            "dsp": _res(data.get("SB_MAC16", 0), data.get("SB_MAC16_total", 8)),
+            "spram": _res(data.get("SB_SPRAM256KA", 0), data.get("SB_SPRAM256KA_total", 4)),
+        }
+        ecp5_fallback = data.get("ecp5_fallback_recommended", data.get("ecp5_fallback"))
+        if ecp5_fallback is None:
+            ecp5_fallback = (
+                any(r["pct"] >= threshold_pct for r in resources.values()) or timing_met is False
+            )
+        out: dict[str, Any] = {
+            "available": True,
+            "board": data.get("board"),
+            "target": data.get("device", data.get("target")),
+            "threshold_pct": threshold_pct,
+            "fmax_mhz": fmax_mhz,
+            "target_mhz": target_mhz,
+            "timing_met": bool(timing_met) if timing_met is not None else None,
+            "ecp5_fallback": bool(ecp5_fallback),
+            "tmr_preserved_ffs": data.get("tmr_preserved_ffs"),
+            "resources": resources,
+        }
+        if "SB_LUT4" in data:
+            out["sb_lut4"] = int(data["SB_LUT4"])
+        return out
 
     @app.websocket("/ws/telemetry")
     async def telemetry(ws: WebSocket) -> None:

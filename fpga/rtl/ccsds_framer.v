@@ -64,13 +64,13 @@ module ccsds_framer #(
 
     localparam [IW-1:0] BODY0 = 14;   // index of the first payload byte
 
-    wire [IW-1:0] pay_off   = idx - BODY0;
+    wire [AW-1:0] pay_off   = idx[AW-1:0] - BODY0[AW-1:0];
 
     always @(posedge clk) begin
         if (pay_we)
             pay_mem[n[AW-1:0]] <= s_data;
         if (state == S_FETCH)
-            pay_q <= pay_mem[pay_off[AW-1:0]];
+            pay_q <= pay_mem[pay_off];
     end
 
     // ---- sequence count table ------------------------------------------------------------

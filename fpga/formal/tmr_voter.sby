@@ -1,0 +1,24 @@
+# Unbounded proof of ZV-FDIR-003 on tmr_voter (any single-copy perturbation
+# leaves voted equal to the unaffected reference, raises mismatch, and flags
+# the sole disagreeing copy in err_mask). cover checks all single-copy and
+# multi-copy err_mask states are reachable.
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 1
+cover: mode cover
+cover: depth 1
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -formal -DFORMAL tmr_voter.v
+prep -top tmr_voter
+
+[files]
+../rtl/tmr_voter.v
+tmr_voter_props.vh

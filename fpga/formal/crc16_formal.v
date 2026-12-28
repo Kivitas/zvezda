@@ -42,4 +42,17 @@ module crc16_formal (
         else
             assert (crc == ref_crc);
     end
+
+    always @(posedge clk) begin
+        if (past_valid && !rst) begin
+            // Multi-byte continuation from a non-seed CRC
+            cover ($past(past_valid && !rst && data_valid && !init && crc != 16'hFFFF) && crc != 16'hFFFF);
+            // Simultaneous init + data_valid restarts from 0xFFFF and absorbs the byte
+            cover ($past(past_valid && !rst && data_valid && init && crc != 16'hFFFF) && crc != 16'hFFFF);
+            // init without data_valid resets CRC back to 0xFFFF
+            cover ($past(past_valid && !rst && !data_valid && init && crc != 16'hFFFF) && crc == 16'hFFFF);
+            // Idle cycle holds a non-seed CRC unchanged
+            cover ($past(past_valid && !rst && !data_valid && !init && crc != 16'hFFFF) && crc == $past(crc));
+        end
+    end
 endmodule

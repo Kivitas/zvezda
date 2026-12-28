@@ -127,3 +127,64 @@ export interface DataSource {
   /** Stream envelope batches. Returns an unsubscribe function. */
   subscribe(onBatch: (b: Envelope[]) => void, onLink: (up: boolean) => void): () => void;
 }
+
+export interface VcdEvent {
+  t: number;
+  value: string;
+}
+
+export interface VcdSignal {
+  id: string;
+  name: string;
+  scope?: string;
+  width: number;
+  kind?: string;
+  events: VcdEvent[];
+}
+
+export interface VcdSeuMarker {
+  t: number;
+  label: string;
+  signal?: string;
+}
+
+export interface VcdData {
+  available: boolean;
+  source?: string;
+  timescale?: string;
+  tMin: number;
+  tMax: number;
+  signals: VcdSignal[];
+  seuMarkers?: VcdSeuMarker[];
+  message?: string;
+}
+
+export interface FpgaResourceCount {
+  used: number;
+  available: number;
+  pct?: number;
+}
+
+export interface FpgaUtilization {
+  available: boolean;
+  board?: string;
+  target?: string;
+  threshold_pct?: number;
+  fmax_mhz?: number | null;
+  target_mhz?: number;
+  ecp5_fallback?: boolean;
+  message?: string;
+  resources?: {
+    luts?: FpgaResourceCount;
+    ffs?: FpgaResourceCount;
+    ebr?: FpgaResourceCount;
+    dsp?: FpgaResourceCount;
+    spram?: FpgaResourceCount;
+    [key: string]: FpgaResourceCount | undefined;
+  };
+  luts?: FpgaResourceCount;
+  ffs?: FpgaResourceCount;
+  ebr?: FpgaResourceCount;
+  dsp?: FpgaResourceCount;
+  spram?: FpgaResourceCount;
+}

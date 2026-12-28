@@ -97,7 +97,7 @@ module ccsds_deframer #(
     localparam integer BODY_I = 14;
     localparam [AW:0] BODY = BODY_I[AW:0];
     // whole packet length, used to step over an accepted one
-    wire [15:0] total = len + 16'd7;
+    wire [AW:0] total = len[AW:0] + 7;
 
     assign m_apid  = {3'b010, apid_lo};
     assign m_len   = len - MINLEN;
@@ -164,8 +164,8 @@ module ccsds_deframer #(
                 O_FETCH: state <= O_SEND;
                 default: if (m_ready) begin   // O_SEND
                     if (m_last) begin
-                        start <= start + total[AW:0];
-                        rd    <= start + total[AW:0];
+                        start <= start + total;
+                        rd    <= start + total;
                         state <= P_WAIT;
                     end else begin
                         rd    <= rd + 1'b1;

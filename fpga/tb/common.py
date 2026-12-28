@@ -18,6 +18,24 @@ RTL_DIR = FPGA_DIR / "rtl"
 BUILD_DIR = TB_DIR / "build"
 
 
+def _verilator_supports_cocotb() -> bool:
+    """Return False if installed Verilator lacks VerilatedVpi::clearEvalNeeded (cocotb 2.x)."""
+    import shutil
+    import subprocess
+
+    verilator = shutil.which("verilator")
+    if verilator is None:
+        return False
+    try:
+        root = subprocess.check_output(
+            [verilator, "--getenv", "VERILATOR_ROOT"], text=True
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return False
+    hdr = Path(root) / "include" / "verilated_vpi.h"
+    return hdr.is_file() and ("clearEvalNeeded" in hdr.read_text(encoding="utf-8", errors="ignore"))
+
+
 def run_cocotb(
     module_name: str,
     sources: Sequence[str | os.PathLike],
@@ -34,6 +52,13 @@ def run_cocotb(
     Raises AssertionError if any cocotb test fails.
     """
     simulator = os.environ.get("SIM") or simulator
+    if simulator == "verilator" and not _verilator_supports_cocotb():
+        import pytest
+
+        pytest.skip(
+            "cocotb 2.x requires VerilatedVpi::clearEvalNeeded (missing in Verilator 5.020); "
+            "run `make -C fpga sim-verilator` instead"
+        )
     params = dict(parameters or {})
     name = f"{toplevel}-{simulator}"
     if params:
