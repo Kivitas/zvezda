@@ -1,0 +1,14 @@
+# A range-failed sample never changes the rate reference (or the stuck run).
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -formal plausibility.v
+prep -top plausibility
+
+[files]
+../rtl/plausibility.v

@@ -1,0 +1,25 @@
+# prove: unbounded k-induction of properties P1-P5 (MAX_PAYLOAD reduced to 4, which does not
+#        change the control structure). cover: shows full-size and second packets are reachable.
+[tasks]
+prove
+cover
+
+[options]
+prove: mode prove
+prove: depth 8
+cover: mode cover
+cover: depth 190
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -formal -DFORMAL crc16.v
+read_verilog -formal -DFORMAL ccsds_framer.v
+chparam -set MAX_PAYLOAD 4 ccsds_framer
+prep -top ccsds_framer
+
+[files]
+../rtl/crc16.v
+../rtl/ccsds_framer.v
+ccsds_framer_props.vh

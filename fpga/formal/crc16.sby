@@ -1,0 +1,16 @@
+# Unbounded proof (k-induction).
+[options]
+mode prove
+depth 4
+
+[engines]
+smtbmc z3
+
+[script]
+read_verilog -formal crc16.v
+read_verilog -formal crc16_formal.v
+prep -top crc16_formal
+
+[files]
+../rtl/crc16.v
+crc16_formal.v

@@ -32,3 +32,10 @@ deploy/mosquitto/*.passwd
 .DS_Store
 recordings/tmp/
 recordings/calib_demo/
+
+# FPGA simulation, formal and synthesis output (only fpga/reports/*.json is committed)
+fpga/tb/build/
+fpga/build/
+fpga/formal/*/
+*.vcd
+*.fst
