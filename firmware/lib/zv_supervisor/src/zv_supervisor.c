@@ -159,7 +159,8 @@ static bool node_hot(const zv_supervisor_t *s, uint8_t n) {
   uint8_t i;
   for (i = 0; i < s->cfg->n_sources; i++) {
     const zv_src_t *st = &s->src[n][i];
-    if (valid(st) && (st->red || (st->has_last && st->last_c >= s->cfg->red_c[n]))) return true;
+    if (valid(st) && (st->red || st->critical || (st->has_last && st->last_c >= s->cfg->red_c[n])))
+      return true;
   }
   return false;
 }
@@ -479,6 +480,10 @@ static bool command_load(zv_supervisor_t *s, uint8_t g, zv_real_t w, bool author
   uint8_t why;
   if (g >= s->cfg->n_groups || !zv_finite(w) || w < 0) {
     blocked(out, t, g < s->cfg->n_groups ? g : (uint8_t)NONE, w, 0.0, ZV_ACT_REJECTED, ZV_BLOCK_NONE);
+    return false;
+  }
+  if (((s->cfg->fixed_mask >> g) & 1u) && w != s->commanded[g]) {
+    blocked(out, t, g, w, s->commanded[g], ZV_ACT_REJECTED, ZV_BLOCK_NONE);
     return false;
   }
   why = load_interlock(s, g, w, authorised);

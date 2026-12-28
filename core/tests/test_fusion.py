@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+
 from zvezda.api.app import create_app
 from zvezda.fdir.modes import IllegalTransition, ModeMachine
 from zvezda.fusion import FusionStage, OccupancyGrid2D

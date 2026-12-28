@@ -43,8 +43,8 @@ simulation/formal verification**:
   (Icarus 12.0), native Verilator 5.020 replay-injection (`1,056 B / 42 TM packets` byte-exact),
   SymbiYosys formal proofs (`crc16`, `ccsds_framer`, `plausibility`, `tmr_voter`, `supervisor`), and
   iCE40UP5K synthesis/PnR. Per [ADR-0005](docs/adr/0005-ice40-start-ecp5-fallback.md), **ULX3S (ECP5)
-  is recommended** for full FPGA + Stage 5 `fusion_vote` deployment (`iCE40UP5K` is at `97.0 %` LCs and
-  `10.60 MHz < 12.0 MHz`).
+  is recommended** for full FPGA + Stage 5 `fusion_vote` deployment (`iCE40UP5K` is at `99.2 %` LCs and
+  `9.97 MHz < 12.0 MHz`).
 - **Stage 5–6 (Perception Fusion & Mission Control v1.0):** Staggered sonar + 2D LiDAR + LD2450 radar +
   MLX90640 IR occupancy-grid fusion (`NOMINAL <-> DEGRADED`), standalone `fusion_vote.v` +
   `0x287 LIDAR_SECTORS`, Mission Control UI (11 panels across 3 workspace tabs: `Mission Control`,
@@ -85,10 +85,10 @@ full breakdown in [`fpga/reports/utilization.md`](fpga/reports/utilization.md) a
 
 | Resource / Check | Used / Measured | Available / Target | Notes |
 |---|---|---|---|
-| Logic Cells (`ICESTORM_LC`) | **5,121** | 5,280 (**97.0 %**) | `4,537 SB_LUT4` (`85.9 %`) — exceeds `70 %` ADR-0005 threshold |
-| Flip-Flops (`SB_DFF*`) | **1,701** | 5,280 (**32.2 %**) | **48 / 48** `supervisor.u_tmr_state` FFs preserved (`A=16, B=16, C=16`) |
+| Logic Cells (`ICESTORM_LC`) | **5,235** | 5,280 (**99.2 %**) | `4,651 SB_LUT4` (`88.1 %`) — exceeds `70 %` ADR-0005 threshold |
+| Flip-Flops (`SB_DFF*`) | **1,724** | 5,280 (**32.7 %**) | **48 / 48** TMR (`A=16, B=16, C=16`) + **CUSUM DMR `A=53 / B=53`** preserved |
 | Block RAM (`SB_RAM40_4K`) | **5** | 30 (**16.7 %**) | `0/8 SB_MAC16`, `0/4 SB_SPRAM256KA` |
-| Clock (`Fmax`) | **10.60 MHz** | 12.00 MHz | `timing_met: false` → **ECP5 (ULX3S) fallback recommended** |
+| Clock (`Fmax`) | **9.97 MHz** | 12.00 MHz | `timing_met: false` → **ECP5 (ULX3S) fallback recommended** |
 | Stage 5 `fusion_vote.v` | `628 SB_LUT4`, `59 FFs`, `231 SB_CARRY` | Standalone (`synth_ice40`) | Verified standalone; held for ULX3S/ECP5 per ADR-0005 |
 
 ## Quick start

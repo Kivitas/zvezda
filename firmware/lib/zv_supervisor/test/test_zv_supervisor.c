@@ -148,7 +148,7 @@ static void test_host_lost(void) {
 static void test_critical_survival(void) {
   zv_supervisor_t *s = fresh(0, true);
   zv_outbuf_clear(&out);
-  zv_on_thermal(s, BATT, 0, 56.0f, 1 * S, &out);   /* battery critical 55 (first sample trips) */
+  zv_on_thermal(s, BATT, 0, 76.0f, 1 * S, &out);   /* lab_rig battery critical 75 (60 + 15) */
   CHECK(zv_mode(s) == ZV_SURVIVAL);
   CHECK(count(ZV_OUT_MODE_CHANGE, -1) == 2);       /* NOMINAL -> SAFE -> SURVIVAL */
   CHECK(count(ZV_OUT_EVENT, ZV_EV_CRITICAL) == 1);
@@ -169,7 +169,7 @@ static void test_critical_in_boot(void) {
   zv_on_thermal(s, FPGA, 0, 86.0f, 1 * S, &out);   /* red in BOOT: latched, no SAFE from BOOT */
   CHECK(zv_mode(s) == ZV_BOOT);
   CHECK(zv_recover(s, 1 * S, &out) == ZV_RECOVER_BOOT);
-  zv_on_thermal(s, BATT, 0, 60.0f, 1 * S, &out);   /* critical in BOOT -> SURVIVAL directly */
+  zv_on_thermal(s, BATT, 0, 76.0f, 1 * S, &out);   /* critical in BOOT -> SURVIVAL directly */
   CHECK(zv_mode(s) == ZV_SURVIVAL);
 
   CHECK(zv_init_cfg(s, &cfg, 0, true, &out) == 0);
@@ -198,9 +198,10 @@ static void test_plausibility_and_blind(void) {
   CHECK(count(ZV_OUT_EVENT, ZV_EV_LOAD_SHED) == 0);
   CHECK(zv_commanded_w(s, B5) == 2.0f && zv_commanded_w(s, B33) == 0.8f);
   CHECK(!zv_request_load(s, B5, 2.5f, true, 3 * S, &out));
-  CHECK(out.items[out.n - 1].detail == ZV_BLOCK_BLIND);
+  CHECK(out.items[out.n - 1].action == ZV_ACT_REJECTED);
   CHECK(zv_recover(s, 4 * S, &out) == ZV_RECOVER_OK && !zv_is_blind(s, FPGA));
-  CHECK(zv_request_load(s, B5, 2.5f, true, 4 * S, &out));
+  CHECK(zv_request_load(s, B5, 2.0f, true, 4 * S, &out));    /* unchanged nominal accepted */
+  CHECK(!zv_request_load(s, B5, 2.5f, true, 4 * S, &out));   /* fixed group cannot change */
 
   /* stuck: identical in-range samples for stuck_s (300 s) at 1 Hz */
   s = fresh(0, true);
@@ -284,12 +285,16 @@ static void test_interlocks_and_caps(void) {
   zv_supervisor_t *s = fresh(0, true);
   CHECK(!zv_request_load(s, HEATER, 1.0f, false, 0, &out));           /* raw heater increase */
   CHECK(out.items[out.n - 1].detail == ZV_BLOCK_HEATER);
-  CHECK(!zv_request_load(s, B5, 11.0f, false, 0, &out));               /* > max_load_w */
+  CHECK(!zv_request_load(s, PAYLOAD, 11.0f, false, 0, &out));          /* > max_load_w */
   CHECK(out.items[out.n - 1].detail == ZV_BLOCK_MAX_LOAD);
-  CHECK(!zv_request_load(s, B5, 3.5f, false, 0, &out));                /* > 2.0 * 1.5 */
+  CHECK(!zv_request_load(s, PAYLOAD, 2.5f, false, 0, &out));           /* > 1.5 * 1.5 */
   CHECK(out.items[out.n - 1].detail == ZV_BLOCK_HAZARD);
-  CHECK(zv_request_load(s, B5, 3.5f, true, 0, &out));                  /* authorised: ok */
-  CHECK(zv_request_load(s, B5, 1.0f, false, 0, &out));                 /* reductions always ok */
+  CHECK(zv_request_load(s, PAYLOAD, 2.5f, true, 0, &out));             /* authorised: ok */
+  CHECK(zv_request_load(s, PAYLOAD, 1.0f, false, 0, &out));            /* reductions always ok */
+  CHECK(!zv_request_load(s, B5, 1.0f, true, 0, &out));                 /* fixed group rejected */
+  CHECK(out.items[out.n - 1].action == ZV_ACT_REJECTED);
+  CHECK(!zv_request_load(s, B5, 2.5f, true, 0, &out));                 /* fixed group rejected */
+  CHECK(out.items[out.n - 1].action == ZV_ACT_REJECTED);
   CHECK(!zv_request_load(s, B5, -1.0f, true, 0, &out));
   CHECK(out.items[out.n - 1].action == ZV_ACT_REJECTED);
   CHECK(!zv_request_load(s, 7, 1.0f, true, 0, &out));

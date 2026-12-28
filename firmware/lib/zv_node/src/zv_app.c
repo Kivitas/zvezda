@@ -268,7 +268,7 @@ void zv_app_tick(zv_app_t *a, uint64_t t_us, const zv_app_health_t *h) {
     zv_tick(sup(a), sup_time(a, t_us), &out);
     drain(a, &out);
   }
-  if (a->t_hk_us && t_us - a->t_hk_us < 1000000u) return;
+  if (a->t_hk_us && (t_us < a->t_hk_us || t_us - a->t_hk_us < 1000000u)) return;
   a->t_hk_us = t_us;
   zvezda_v1_Envelope *env = new_env(t_us, zvezda_v1_Envelope_housekeeping_tag);
   zvezda_v1_Housekeeping *hk = &env->payload.housekeeping;
@@ -336,7 +336,8 @@ static const double *hk_get(const zvezda_v1_Housekeeping *hk, const char *key) {
 
 void zv_app_on_tc(zv_app_t *a, const uint8_t *data, size_t len, uint64_t t_rx_us) {
   zv_ccsds_packet_t pkt;
-  if (len > ZV_APP_TC_MAX || zv_ccsds_decode(data, len, &pkt) != ZV_CCSDS_OK) return;
+  if (len > ZV_APP_TC_MAX || zv_ccsds_decode(data, len, &pkt) != ZV_CCSDS_OK ||
+      pkt.packet_type != ZV_CCSDS_TC) return;
   memset(&rx_env, 0, sizeof rx_env);
   pb_istream_t is = pb_istream_from_buffer(pkt.payload, pkt.payload_len);
   if (!pb_decode(&is, zvezda_v1_Envelope_fields, &rx_env)) return;
@@ -371,7 +372,7 @@ void zv_app_on_tc(zv_app_t *a, const uint8_t *data, size_t len, uint64_t t_rx_us
     zv_on_heartbeat(sup(a), sup_time(a, t_rx_us), &out);
     drain(a, &out);
   }
-  if (recover && *recover != 0.0 && !duplicate(a, pkt.t_us, id)) {
+  if (recover && isfinite(*recover) && *recover >= 0.5 && !duplicate(a, pkt.t_us, id)) {
     if (!a->started) {
       report(a, t_rx_us, id, "REJECTED", "supervisor not started");
       return;

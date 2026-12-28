@@ -7,7 +7,7 @@ Audience: aerospace, embedded, and FPGA engineers. Total runtime: **3:00** (six 
 
 ## Pre-Demo Setup (run before 0:00)
 
-Verify dependencies are installed (`python3 -m pip install -e "core[dev]"` and `cd ui && npm install`), then prepare two terminals and one waveform window:
+Verify dependencies are installed (`python3 -m pip install -e "core[dev]"` and `cd ui && npm install`), then prepare two terminals and Mission Control in the browser:
 
 1. **Terminal 1 — Launch Mission Control (SIM mode, accelerated warm-up):**
 
@@ -32,7 +32,7 @@ Verify dependencies are installed (`python3 -m pip install -e "core[dev]"` and `
    cd core && python3 -m zvezda.tvac --profile ../config/tvac/leo_default.yaml --source virtual
    ```
 
-3. **Waveform window (for Beat 6):** Open the FPGA TMR fault-injection VCD trace in GTKWave (target Stage 4 deliverable; see Beat 6 status note).
+3. **FPGA waveform (for Beat 6):** Built into Mission Control's **FPGA & Waveforms** tab ([`VcdViewer`](../ui/src/components/VcdViewer.tsx)), which loads the committed [`recordings/fpga_seu_masking.vcd`](../recordings/fpga_seu_masking.vcd) trace via `GET /api/fpga/vcd` alongside iCE40UP5K utilization. *(GTKWave is optional: `gtkwave recordings/fpga_seu_masking.vcd`.)*
 
 ---
 
@@ -113,14 +113,14 @@ Verify dependencies are installed (`python3 -m pip install -e "core[dev]"` and `
 ### Beat 6 (2:30 – 3:00) — FPGA Waveform: SEU Bit Flip Masked by TMR Voter
 
 - **On screen:**
-  - Switch to the GTKWave / VCD waveform view showing the FPGA `tmr_voter` + `fault_injector` testbench trace:
-    - `FAULT_INJECT` (`APID 0x284`) flips a bit in redundant state register `tmr_a`.
-    - `tmr_mismatch_count` (reported in `APID 0x230 HK`) increments by `1`.
-    - The 2-of-3 majority-voted `mode` and `heater_gate` outputs remain completely undisturbed (`ZV-FDIR-003`).
+  - Switch to Mission Control's **FPGA & Waveforms** (`VcdViewer`) tab (or optionally open [`recordings/fpga_seu_masking.vcd`](../recordings/fpga_seu_masking.vcd) in GTKWave) showing the committed `zvezda_avionics` replay VCD trace:
+    - `FAULT_INJECT` (`APID 0x284`) asserts `fi_tmr_a` to flip a bit in redundant state register `tmr_state_a` (and later asserts `fi_dup_b` on the dual-rail CUSUM pipeline, raising `dup_mismatch`).
+    - `tmr_mismatch` pulses (`tmr_mismatch_count` in `APID 0x230 HK` increments by `1`) and self-scrubbing restores `tmr_state_a` on the next cycle.
+    - `tmr_voted` and the 2-of-3 majority-voted `mode` and `heater_gate` outputs remain completely undisturbed (`ZV-FDIR-003`).
 - **Talking points (with Honest Framing & Stage 4 status):**
   - *"A common mistake is claiming CRC catches SEUs—CRC-16 only protects the UART link, so a bit flip inside a pipeline register would still be framed with a valid CRC. Instead, critical supervisor registers use **triple modular redundancy (`tmr_voter`)** and pipeline paths use **duplicate-and-compare (`dup_compare`)**."*
-  - *"In **replay-injection mode** (`SET_INJECT_MODE` `0x286` + `INJECT_SAMPLE` `0x283`), the Python golden model, Verilator/Icarus simulation, and FPGA produce bit-identical TM packets. Live asynchronous inputs are not expected to be bit-exact."*
-  - *(Current repo status per [`fpga/STATUS.md`](../fpga/STATUS.md): host link (`uart`, `crc16`, `ccsds_framer/deframer`) and DSP RTL/golden modules are in the tree; `tmr_voter`, `dup_compare`, `fault_injector`, and `supervisor` RTL integration are Stage 4 work in progress.)*
+  - *"In **replay-injection mode** (`SET_INJECT_MODE` `0x286` + `INJECT_SAMPLE` `0x283`), the Python golden model, Verilator/Icarus simulation, and FPGA produce bit-identical TM packets (1,056 bytes, 42 packets). Live asynchronous inputs are not expected to be bit-exact."*
+  - *(Stage 4 status per [`fpga/STATUS.md`](../fpga/STATUS.md): Stage 4 is complete and verified across Icarus cocotb (`86/86` pass), native Verilator 5.020 (`make -C fpga sim-verilator` byte-exact), SymbiYosys formal proofs (`crc16.sby`, `ccsds_framer.sby`, `plausibility.sby`, `tmr_voter.sby`, `supervisor.sby`), and iCEBreaker synthesis/PnR (`5,235/5,280` LCs / `99.2%`, `9.97 MHz` vs `12.0 MHz` target → ECP5 fallback recommended per [ADR-0005](adr/0005-ice40-start-ecp5-fallback.md); no physical board attached in container and live I²C polling remains a bring-up stub).)*
 
 ---
 
@@ -134,4 +134,4 @@ Verify dependencies are installed (`python3 -m pip install -e "core[dev]"` and `
 | 3 | 0:55–1:25 | Inspect `Residual`, `Event timeline` (`ANOM_CUSUM` / `PLAUS_*`) vs `70 °C` limit | `ZV-DET-001` (median lead ≥ 30 s) |
 | 4 | 1:25–1:55 | Observe `ModeStrip` → `SAFE`, `FDIR_LOAD_SHED`, `Telecommand` interlocks | `ZV-FDIR-001`, `ZV-FDIR-002`, `ZV-CMD-001` |
 | 5 | 1:55–2:30 | **Incident reports** → **Reveal** ground truth; run `make replay` | `ZV-AUT-001`, `ZV-SYS-003` (bit-exact replay) |
-| 6 | 2:30–3:00 | GTKWave VCD waveform (`fault_injector` `0x284` → `tmr_voter` masking) | `ZV-FDIR-003` (TMR + formal) |
+| 6 | 2:30–3:00 | **FPGA & Waveforms** (`VcdViewer`) tab (`recordings/fpga_seu_masking.vcd`; GTKWave optional) | `ZV-FDIR-003` (TMR + formal) |

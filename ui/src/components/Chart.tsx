@@ -43,7 +43,14 @@ export function Chart({ data, lines, band, bandColor, markers = [], range }: Pro
         legend: { show: false },
         cursor: { drag: { x: false, y: false }, points: { size: 6 } },
         scales: {
-          x: { time: false, range: (_u, min, max) => live.current.range ?? [min, max > min ? max : min + 1] },
+          x: {
+            time: false,
+            range: (_u, min, max) => {
+              if (live.current.range) return live.current.range;
+              if (min == null || max == null) return [0, 1];
+              return [min, max > min ? max : min + 1];
+            },
+          },
           y: {
             range: (_u, min, max) => {
               if (min == null || max == null) return [0, 1];
@@ -88,7 +95,9 @@ export function Chart({ data, lines, band, bandColor, markers = [], range }: Pro
       el,
     );
     plot.current = u;
-    const ro = new ResizeObserver(() => u.setSize({ width: el.clientWidth, height: el.clientHeight }));
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) u.setSize({ width: el.clientWidth, height: el.clientHeight });
+    });
     ro.observe(el);
     return () => {
       ro.disconnect();

@@ -43,6 +43,7 @@ grows with the node's step response and is never absorbed.
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
@@ -246,8 +247,10 @@ class TwinStage(Stage):
         t = int(env.t_aligned_us)
         if isinstance(p, LoadCommand):
             if p.group in self.power.groups and (self.load_sources is None or env.source_id in self.load_sources):
-                self.loads[p.group] = float(p.power_w)
-                self._P = self._power_vec()
+                pw = float(p.power_w)
+                if math.isfinite(pw):
+                    self.loads[p.group] = pw
+                    self._P = self._power_vec()
         elif isinstance(p, ThermalReading):
             out.extend(self._thermal_residual(t, p, env.source_id))
         else:
@@ -259,7 +262,10 @@ class TwinStage(Stage):
             i = self.net.index(p.node)
         except KeyError:
             return []
-        meas_k = float(p.temp_c) + K0
+        temp_c = float(p.temp_c)
+        if not math.isfinite(temp_c) or temp_c <= -K0:
+            return []
+        meas_k = temp_c + K0
         primary = is_primary(p.node, source_id, self.primary_source)
         if (primary and self.init_from_measurement and p.node not in self._seen and self._t_start_us is not None
                 and t_us - self._t_start_us <= self.init_window_us):
@@ -274,23 +280,26 @@ class TwinStage(Stage):
         sensor = self.sensor_sigma_c if primary else self.source_sigma_c.get(short_source(source_id),
                                                                             self.sensor_sigma_c)
         sigma = float(np.hypot(sig_m, sensor))
+        whitened = value / sigma if sigma > 0.0 else 0.0
         res = Residual(channel=thermal_channel(p.node, source_id, self.primary_source), value=value, sigma=sigma,
-                       whitened=value / sigma)
+                       whitened=whitened)
         if primary:
             self._seen.add(p.node)
-            if self.assim_gain_per_s > 0.0:
-                last = self._last_meas_us.get(p.node)
-                if last is not None:
-                    a = min(1.0, self.assim_gain_per_s * (t_us - last) / 1e6)
-                    self._X[:, i] += a * (meas_k - self._X[0, i])
-            self._last_meas_us[p.node] = t_us
+            last = self._last_meas_us.get(p.node)
+            if self.assim_gain_per_s > 0.0 and last is not None and t_us > last:
+                a = min(1.0, self.assim_gain_per_s * (t_us - last) / 1e6)
+                self._X[:, i] += a * (meas_k - self._X[0, i])
+            if last is None or t_us > last:
+                self._last_meas_us[p.node] = t_us
         return [self._env(t_us, res)]
 
     def _power_residual(self, t_us: int, p: PowerReading) -> list[Envelope]:
-        if p.channel not in self.power.groups:
+        pw = float(p.power_w)
+        if p.channel not in self.power.groups or not math.isfinite(pw):
             return []
         cmd = float(self.loads.get(p.channel, 0.0))
-        value = float(p.power_w) - cmd
+        value = pw - cmd
         sigma = self.power_sigma_w
-        res = Residual(channel=f"power.{p.channel}", value=value, sigma=sigma, whitened=value / sigma)
+        whitened = value / sigma if sigma > 0.0 else 0.0
+        res = Residual(channel=f"power.{p.channel}", value=value, sigma=sigma, whitened=whitened)
         return [self._env(t_us, res)]

@@ -17,7 +17,7 @@ probes:                    # DS18B20-like
   quant_c: 0.0625
   bias_sigma_c: 0.15
   crc_fail_prob: 0.00002   # a failed scratchpad CRC is sent as NaN (about one an hour here)
-  crc_fail_persist: 1      # 1 = as the firmware: the supervisor isolates the probe at once
+  crc_fail_persist: 3      # 3 = matches firmware probe_fail_cycles and ground NONFINITE_PERSIST
 
 power:                     # INA226-like
   groups: [bus_5v, heater_1]

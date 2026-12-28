@@ -19,12 +19,14 @@ Stage 4 (FPGA avionics box) is complete and verified in simulation (Icarus Veril
 - **Scope & current bring-up limitations:**
   - Live I²C sensor polling is currently a bring-up stub in `zvezda_avionics.v` (polls `7'h48` and discards response); live heater cutoff currently relies on the heartbeat watchdog, while onboard thermal/power fault sensing is verified in replay-injection mode (`TC 0x286` / `0x283`).
   - Unintegrated DSP modules (`median3`, `fir`, `ewma`, `fixed_mul_q`, `round_sat`) are standalone-verified in cocotb/golden tests and are not yet wired into `zvezda_avionics.v`.
+  - Single-channel plausibility: `u_plaus` in `zvezda_avionics.v` is currently single-channel; multi-node banked plausibility is queued for the ECP5 target per [ADR-0005](../docs/adr/0005-ice40-start-ecp5-fallback.md).
 - **iCEBreaker (iCE40UP5K-SG48) Utilization (`fpga/reports/utilization.json`):**
-  - Logic cells: **5,121 / 5,280 (97.0%)** (`4,537 SB_LUT4`, `1,701 FFs`, `5/30 SB_RAM40_4K`, `0/8 SB_MAC16`, `0/4 SB_SPRAM256KA`)
-  - Timing: **Fmax = 10.60 MHz** vs `12.0 MHz` target (`timing_met: false`; default `pnr` enforces timing, `ALLOW_TIMING_FAIL=1` used only for ADR-0005 exploration)
-  - Hardware defaults: `FAULT_INJECT_EN=0` on `boards/icebreaker/top.v`, `HB_TIMEOUT_TICKS=11` (`(5.0 s, 5.5 s]` watchdog guarantee with free-running 500 ms divider), 200 ms LED pulse stretcher for SEU mismatches
+  - Logic cells: **5,235 / 5,280 (99.2%)** (`4,651 SB_LUT4`, `1,724 FFs`, `5/30 SB_RAM40_4K`, `0/8 SB_MAC16`, `0/4 SB_SPRAM256KA`)
+  - Timing: **Fmax = 9.97 MHz** vs `12.0 MHz` target (`timing_met: false`; default `pnr` enforces timing, `ALLOW_TIMING_FAIL=1` used only for ADR-0005 exploration)
+  - Hardware defaults: `FAULT_INJECT_EN=0` on `boards/icebreaker/top.v`, `HB_TIMEOUT_TICKS=11` (`(5.0 s, 5.5 s]` watchdog guarantee with free-running 500 ms divider), 12-bit POR counter (`~341 µs`), 200 ms LED pulse stretcher for SEU mismatches
   - TMR preservation: **48 / 48** triplicated supervisor state FFs preserved (`A=16, B=16, C=16`)
-  - **ADR-0005 status:** `97.0%` LCs (`> 70%` / `3,696 LC` threshold), `10.60 MHz < 12.0 MHz` target → **ECP5 fallback recommended** (`ecp5_fallback_recommended: true`; move to ULX3S / ECP5 when deploying full avionics with Stage 5 `fusion_vote.v` and TC `0x287 LIDAR_SECTORS`).
+  - DMR preservation ([`utilization_report.py`](tools/utilization_report.py)): **`cusum_a=53 / cusum_b=53`** (`cusum_dmr_symmetric: true`, zero merging warnings) confirming both dual-rail CUSUM lanes are preserved identically.
+  - **ADR-0005 status:** `99.2%` LCs (`> 70%` / `3,696 LC` threshold), `9.97 MHz < 12.0 MHz` target → **ECP5 fallback recommended** (`ecp5_fallback_recommended: true`; move to ULX3S / ECP5 when deploying full avionics with Stage 5 `fusion_vote.v`, TC `0x287 LIDAR_SECTORS`, and banked multi-node `plausibility`).
   - **Stage 5 `fusion_vote.v` (standalone per ADR-0005):** Not instantiated in `zvezda_avionics.v` iCE40UP5K build. Standalone `yosys synth_ice40 -top fusion_vote` reports `628 SB_LUT4`, `59 FFs` (`7 SB_DFFESR + 51 SB_DFFESS + 1 SB_DFFSR`), `231 SB_CARRY`. Pairs with host-to-FPGA TC `0x287 LIDAR_SECTORS` (`left_mm, front_mm, right_mm, valid_mask`; `0xFFFF` = invalid sector).
 - **SEU waveform:** `recordings/fpga_seu_masking.vcd` records injected `fi_tmr_a` masking and `dup_mismatch` detection.
 - **Traceability:** `ZV-FDIR-003` covers the 16-bit `supervisor.u_tmr_state` register (plus `cusum` `dup_compare`) → **35/35** requirements covered in `docs/traceability.md`.

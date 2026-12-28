@@ -204,6 +204,7 @@ interface UiState {
   focus: Focus | null;
   apply(batch: Envelope[]): void;
   clear(): void;
+  seedMode(mode: Mode): void;
   setLink(up: boolean): void;
   select(node: string): void;
   setTab(tab: 'node' | 'power'): void;
@@ -219,6 +220,8 @@ export const useStore = create<UiState>((set) => ({
   focus: null,
   apply: (batch) => set((s) => ({ data: ingest(s.data, batch), version: s.version + 1 })),
   clear: () => set((s) => ({ data: emptyTelemetry(), version: s.version + 1, focus: null })),
+  seedMode: (mode) =>
+    set((s) => (s.data.mode ? s : { data: { ...s.data, mode }, version: s.version + 1 })),
   setLink: (linkUp) => set({ linkUp }),
   select: (selected) => set({ selected, tab: 'node', focus: null }),
   setTab: (tab) => set({ tab, focus: null }),

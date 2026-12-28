@@ -7,12 +7,12 @@ Regenerate: `python3 tools/gen_telemetry_dict.py` · Check: `python3 tools/gen_t
 
 | File | SHA-256 |
 |---|---|
-| `core/zvezda/ccsds/apids.py` | `575bf31d536283d994c7ec7d412b1d6a7ea6e0f1c20895f96fe1cbc4959e080d` |
+| `core/zvezda/ccsds/apids.py` | `3549b5d326f32218fa713f47ee28a72e3a2981da317fbe9d7246ea3ac527ed45` |
 | `proto/zvezda.proto` | `1599cbb7a44e4842af38772866f6532c1938c948017ae573a96b023bf2fc4d52` |
-| `fpga/CONTRACTS.md` | `7745d2980f5002698dd1956452caa2ba47610577b35fe5b76810a19393f203f1` |
-| `config/thermal/spacecraft.yaml` | `7474ea1bd55bcac3224df5db08202c04c1b3424c2dbb3de0c63261921f201312` |
+| `fpga/CONTRACTS.md` | `e59a9ac6124621714903298bdc344fb8553735585423bab9297faef3b003797f` |
+| `config/thermal/spacecraft.yaml` | `c47ebe886c9e1960f9677aa52ca73d7f171d0d5314312c7906e8d622d8a8fd06` |
 | `config/thermal/lab_rig.yaml` | `7768e7fd5643dbb92c767107698e032d4c3784218e2a1863d35960b161eaad7e` |
-| `config/fdir/supervisor.yaml` | `f6f982b18ea7b2263b67fc65c92ec5db25f32b69f3e804c5937f574287c8995e` |
+| `config/fdir/supervisor.yaml` | `d9e52cc4719a43755cec9ac2fd9be47cf7c374df0c173d09d3d9fe3c40efbce6` |
 
 ## 1. Host & Protobuf Space Packet APIDs
 
@@ -107,7 +107,7 @@ Parsed from `fpga/CONTRACTS.md` (UART 115200 8N1 default, big-endian network byt
 Thresholds and channel properties derived from `config/thermal/spacecraft.yaml`, `config/thermal/lab_rig.yaml`, and `config/fdir/supervisor.yaml`:
 - **Yellow limit:** `limit_c - yellow_margin_c` (`yellow_margin_c = 10.0 °C`) -> raises L1 `FDIR_LIMIT_YELLOW` warning.
 - **Red limit:** `limit_c` -> trips L2 `FDIR_LIMIT_RED` + `SAFE` after `persist_s = 0.5 s` (`hysteresis_c = 2.0 °C`).
-- **Critical limit:** per-node `critical_c` override (`battery: 55.0 °C`) or `limit_c + critical_margin_c` (`critical_margin_c = 15.0 °C`) -> `SURVIVAL`.
+- **Critical limit:** per-node `critical_c` in the thermal YAML or `limit_c + critical_margin_c` (`critical_margin_c = 15.0 °C`) -> `SURVIVAL`.
 - **Plausibility (L0):** range `[-100.0, 150.0] °C`, max rate `10.0 °C/s`, stuck window `300.0 s` (`>= 30` samples, `eps = 0.0 °C`).
 - **Power overcurrent (L2):** measured > commanded + `0.5 W` for `2.0 s` -> shed unprotected group + `SAFE`.
 - **Host heartbeat watchdog (L2):** `ground_heartbeat` timeout `5.0 s` -> `SAFE`.
@@ -153,7 +153,7 @@ Source: `config/thermal/lab_rig.yaml` (`name: zvezda-bench-rig`, `environment.ty
 | Node ID | Channel | Name | Subsystem | Units | Lower Limit | Yellow Limit | Red Limit | Critical Limit | Safe Node |
 |---|---|---|---|---|---|---|---|---|---|
 | `structure` | `thermal.structure` | Base plate | `structure` | °C | 0.0 | 60.0 | 70.0 | 85.0 | no |
-| `battery` | `thermal.battery` | Battery emulator resistor | `power` | °C | 0.0 | 50.0 | 60.0 | 55.0 (override) | yes |
+| `battery` | `thermal.battery` | Battery emulator resistor | `power` | °C | 0.0 | 50.0 | 60.0 | 75.0 | yes |
 | `regulator` | `thermal.regulator` | DC/DC regulator | `power` | °C | 0.0 | 90.0 | 100.0 | 115.0 | no |
 | `mcu` | `thermal.mcu` | MCU board | `avionics` | °C | 0.0 | 75.0 | 85.0 | 100.0 | no |
 | `fpga` | `thermal.fpga` | FPGA board | `avionics` | °C | 0.0 | 75.0 | 85.0 | 100.0 | no |
@@ -162,8 +162,6 @@ Source: `config/thermal/lab_rig.yaml` (`name: zvezda-bench-rig`, `environment.ty
 | `radiator` | `thermal.radiator` | Finned heatsink | `thermal` | °C | 0.0 | 60.0 | 70.0 | 85.0 | no |
 | `panel_pz` | `thermal.panel_pz` | Heated plate +Z (sun simulator) | `thermal` | °C | 0.0 | 80.0 | 90.0 | 105.0 | no |
 | `panel_nz` | `thermal.panel_nz` | Plate -Z | `structure` | °C | 0.0 | 80.0 | 90.0 | 105.0 | no |
-
-> **Warning:** `battery` has **Critical Limit `55.0 °C` < Red Limit `60.0 °C`** because `config/fdir/supervisor.yaml:18` sets a global override `critical_c: {battery: 55.0}` matching `spacecraft.yaml`'s `45.0 °C` red limit (flag for reconciliation in Phase 5).
 
 #### Power Channels
 
@@ -176,4 +174,4 @@ Source: `config/thermal/lab_rig.yaml` (`name: zvezda-bench-rig`, `environment.ty
 
 Note on `lab_rig.yaml` vs `spacecraft.yaml`:
 - In `lab_rig.yaml`, `bus_5v` is marked `switchable: false` (the heater board has no switch on the 5 V dummy loads), so FDIR treats it as protected and never caps or sheds it; an overcurrent still triggers `SAFE`.
-- **Warning (Phase 5 reconciliation):** in `config/fdir/supervisor.yaml:18`, the global override `critical_c: {battery: 55.0}` matches `spacecraft.yaml`'s `45 °C` red limit (`45 -> 55 °C`), but on `lab_rig.yaml` (`limit_c: 60.0` on the battery-emulator resistor) it leaves **Critical Limit `55.0 °C` < Red Limit `60.0 °C`**. Flagged for reconciliation in Phase 5.
+- In `spacecraft.yaml`, `battery` defines a node-level `critical_c: 55.0` override (above its `45.0 °C` red limit); in `lab_rig.yaml`, `battery` inherits `limit_c + critical_margin_c = 75.0 °C` (above its `60.0 °C` red limit).

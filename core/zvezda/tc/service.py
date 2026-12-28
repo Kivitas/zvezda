@@ -72,6 +72,8 @@ class TcService:
         cmd = Telecommand(command, args)
         if step not in ("arm", "execute"):
             return self._refuse_new(f"unknown step {step!r}", t_us)
+        if tc_id is not None and (type(tc_id) is not int or tc_id < 1):
+            return self._refuse_new(f"bad tc_id {tc_id!r}", t_us)
         if step == "execute":
             if tc_id is None:
                 tc_id = next((i for i, (c, _) in self._armed.items() if c == cmd), None)
@@ -110,6 +112,8 @@ class TcService:
 
     def execute(self, tc_id: int, t_us: int) -> list[Envelope]:
         """Second step: run an armed command within the arm timeout."""
+        if type(tc_id) is not int or tc_id < 1:
+            return [self._report(t_us, 0, "REJECTED", f"bad tc_id {tc_id!r}")]
         out = self.supervisor.tick(t_us)
         armed = self._armed.pop(tc_id, None)
         if armed is None:

@@ -210,29 +210,55 @@ class OccupancyGrid2D:
 
         layer = self._sonar_ch_l[ch]
         layer *= decay
-        if not reading.valid or reading.range_m is None or reading.in_dead_zone:
+        if (
+            not reading.valid
+            or reading.range_m is None
+            or reading.in_dead_zone
+            or not math.isfinite(reading.range_m)
+            or not math.isfinite(reading.mount_angle_rad)
+            or not math.isfinite(reading.fov_rad)
+        ):
             return
 
         # Wide 30 deg cone smeared across 7 rays to capture sonar angular uncertainty.
+        # Deduplicate free and hit cells across the cone to avoid near-field density bias.
         n_rays = 7
         half_fov = reading.fov_rad * 0.5
+        max_extent_diag = self.extent_m * math.sqrt(2.0)
+        start_m = self.sonar_min_range_m
+        clamped_range = max(0.0, min(reading.range_m, max_extent_diag))
+        step = self.resolution_m * 0.55
+        max_free = min(max_extent_diag, max(start_m, clamped_range - self.resolution_m * 0.65))
+
+        free_cells: list[np.ndarray] = []
+        hit_cells: list[int] = []
         for i in range(n_rays):
             ang = reading.mount_angle_rad - half_fov + (reading.fov_rad * i) / (n_rays - 1)
-            self._apply_ray_update(
-                layer,
-                ang,
-                reading.range_m,
-                l_free=-0.26,
-                l_occ=0.68,
-                start_m=self.sonar_min_range_m,
-                mark_hit=True,
-            )
+            cos_a = math.cos(ang)
+            sin_a = math.sin(ang)
+            if max_free > start_m:
+                n_steps = max(2, int((max_free - start_m) / step) + 1)
+                dists = np.linspace(start_m, max_free, n_steps)
+                rows, cols, ok = self._xy_to_rc(dists * cos_a, dists * sin_a)
+                if np.any(ok):
+                    free_cells.append(rows[ok] * self.size + cols[ok])
+            if 0.0 <= reading.range_m <= max_extent_diag:
+                r, c, ok = self._xy_to_rc(reading.range_m * cos_a, reading.range_m * sin_a)
+                if bool(ok):
+                    hit_cells.append(int(r) * self.size + int(c))
+
+        if free_cells:
+            layer.flat[np.unique(np.concatenate(free_cells))] += -0.26
+        if hit_cells:
+            layer.flat[np.unique(np.asarray(hit_cells, dtype=np.int64))] += 0.68
         np.clip(layer, self.l_min, self.l_max, out=layer)
 
     def update_radar(self, frame: RadarFrame, *, decay: float = 0.85) -> None:
         """Fuse up to 3 HLK-LD2450 target detections into the radar layer."""
         self._radar_l *= decay
         for target in frame.targets:
+            if not (math.isfinite(target.x_m) and math.isfinite(target.y_m)):
+                continue
             rng = math.hypot(target.x_m, target.y_m)
             if rng < 0.05:
                 continue

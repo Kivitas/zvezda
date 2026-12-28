@@ -48,6 +48,7 @@ from golden.codes import (
     TC_REASON_LOAD_FAULTED,
     TC_REASON_LOAD_HEATER_UNAUTH,
     TC_REASON_LOAD_HOT,
+    TC_REASON_LOAD_MAX,
     TC_REASON_MODE_FORBIDDEN,
     TC_REASON_RECOVER_BOOT,
     TC_REASON_RECOVER_BREACH,
@@ -354,6 +355,16 @@ async def cocotb_load_and_heater_interlocks(dut) -> None:
     )
     assert out.heater_gate == 1 and out.heater_duty_q10 == 1024
 
+    # D3-M2: ZV_PWR_CMD_MAX_MW (10000 mW) enforced unconditionally even when load_auth=1
+    for bad_mw in (10001, 65535):
+        out = await _step(
+            dut, m, load_valid=1, load_group=GROUP_HEATER_1, load_auth=1, load_power_mw=bad_mw
+        )
+        assert out.ack_status == TC_ACK_REJECTED
+        assert out.ack_reason == TC_REASON_LOAD_MAX
+        assert _group_mw(out.group_power_mw, GROUP_HEATER_1) == 10000
+        assert out.heater_gate == 1 and out.heater_duty_q10 == 1024
+
     # Dropping arm_switch forces heater_gate=0 immediately
     out = await _step(dut, m, arm_switch=0)
     assert out.heater_gate == 0 and out.heater_duty_q10 == 0
@@ -441,13 +452,13 @@ async def cocotb_thermal_yellow_red_crit_hysteresis(dut) -> None:
     assert out.mc_valid == 1 and out.mc_reason == REASON_RECOVER
     assert out.ev_valid == 1 and out.ev_code == EV_FDIR_RECOVER
 
-    # Re-enable heater in NOMINAL, then test battery critical (Phase 5 quirk: crit=55 C <= red=60 C)
+    # Re-enable heater in NOMINAL, then test battery critical (red=60 C, crit=75 C)
     out = await _step(
         dut, m, load_valid=1, load_group=GROUP_HEATER_1, load_auth=1, load_power_mw=3000
     )
     assert out.heater_gate == 1
     await _step(
-        dut, m, th_valid=1, th_node=NODE_BATTERY, th_temp=_q7(57), th_flags=THERMAL_FLAG_VALID
+        dut, m, th_valid=1, th_node=NODE_BATTERY, th_temp=_q7(77), th_flags=THERMAL_FLAG_VALID
     )
     for _ in range(m.therm_persist):
         out = await _step(dut, m, tick_ms=1, hb_valid=1, arm_switch=1)
@@ -456,17 +467,25 @@ async def cocotb_thermal_yellow_red_crit_hysteresis(dut) -> None:
     assert out.ev_valid == 1 and out.ev_code == EV_FDIR_LIMIT_CRITICAL
     assert out.mc_valid == 1 and out.mc_reason == REASON_LIMIT_CRITICAL
 
-    # Hysteresis on battery crit (54 C >= 53 C): still refused!
+    # Hysteresis on battery crit (74 C >= 73 C): still refused!
     await _step(
-        dut, m, th_valid=1, th_node=NODE_BATTERY, th_temp=_q7(54), th_flags=THERMAL_FLAG_VALID
+        dut, m, th_valid=1, th_node=NODE_BATTERY, th_temp=_q7(74), th_flags=THERMAL_FLAG_VALID
     )
     out = await _step(dut, m, rec_valid=1)
     assert out.mode == MODE_SURVIVAL
     assert out.ack_status == TC_ACK_REJECTED and out.ack_reason == TC_REASON_RECOVER_BREACH
 
-    # Cool below 53 C -> recover accepted
+    # Below crit - hyst (72 C < 73 C) but still above red - hyst (58 C): still refused!
     await _step(
-        dut, m, th_valid=1, th_node=NODE_BATTERY, th_temp=_q7(52), th_flags=THERMAL_FLAG_VALID
+        dut, m, th_valid=1, th_node=NODE_BATTERY, th_temp=_q7(72), th_flags=THERMAL_FLAG_VALID
+    )
+    out = await _step(dut, m, rec_valid=1)
+    assert out.mode == MODE_SURVIVAL
+    assert out.ack_status == TC_ACK_REJECTED and out.ack_reason == TC_REASON_RECOVER_BREACH
+
+    # Cool below red - hyst (57 C < 58 C) -> recover accepted
+    await _step(
+        dut, m, th_valid=1, th_node=NODE_BATTERY, th_temp=_q7(57), th_flags=THERMAL_FLAG_VALID
     )
     out = await _step(dut, m, rec_valid=1)
     assert out.mode == MODE_NOMINAL and out.heater_gate == 0
@@ -719,8 +738,8 @@ async def cocotb_crosscheck_core_supervisor(dut) -> None:
     out = await _step(dut, m, rec_valid=1)
     assert out.mode == _py_mode_to_code(py_sup.mode) == MODE_NOMINAL
 
-    # 5. Ramp battery within 10 C/s to critical (57 C >= 55 C, < 60 C) -> both go SURVIVAL
-    for temp_c in (25, 35, 45, 52):
+    # 5. Ramp battery within 10 C/s past red (60 C) to critical (77 C >= 75 C) -> both go SURVIVAL
+    for temp_c in (25, 35, 45, 55, 65, 72):
         _py_tick(1000)
         py_sup._thermal(t_us, ThermalReading("battery", float(temp_c)), "s1")
         py_sup._heartbeat_us = t_us
@@ -734,27 +753,27 @@ async def cocotb_crosscheck_core_supervisor(dut) -> None:
             hb_valid=1,
         )
     _py_tick(500)
-    py_sup._thermal(t_us, ThermalReading("battery", 57.0), "s1")
+    py_sup._thermal(t_us, ThermalReading("battery", 77.0), "s1")
     py_sup._heartbeat_us = t_us
     await _step(
         dut,
         m,
         th_valid=1,
         th_node=NODE_BATTERY,
-        th_temp=_q7(57),
+        th_temp=_q7(77),
         th_flags=THERMAL_FLAG_VALID,
         hb_valid=1,
     )
     for _ in range(6):
         _py_tick(100)
-        py_sup._thermal(t_us, ThermalReading("battery", 57.0), "s1")
+        py_sup._thermal(t_us, ThermalReading("battery", 77.0), "s1")
         py_sup._heartbeat_us = t_us
         await _step(
             dut,
             m,
             th_valid=1,
             th_node=NODE_BATTERY,
-            th_temp=_q7(57),
+            th_temp=_q7(77),
             th_flags=THERMAL_FLAG_VALID,
             hb_valid=1,
         )

@@ -209,6 +209,8 @@ class Plant:
             cfg = copy.deepcopy(self.truth_cfg)
             for f in hs:
                 m = f.magnitude
+                if not math.isfinite(m) or m <= 0.0:
+                    continue
                 factor = 1.0 / m if m > 1.0 else max(m, 1e-3)
                 for lk in cfg.get("links") or []:
                     if f.target in (lk["a"], lk["b"]):
@@ -262,7 +264,10 @@ class Plant:
                 target = target or "battery"
             if name == "regulator_efficiency_drop":
                 target = target or "regulator"
-            self.faults.append(ActiveFault(name, target, float(d.get("magnitude", 0.0)), t_us, dict(d)))
+            mag = float(d.get("magnitude", 0.0))
+            if name == "heatsink_degraded" and (not math.isfinite(mag) or mag <= 0.0):
+                raise ValueError(f"heatsink_degraded magnitude must be finite and > 0, got {mag!r}")
+            self.faults.append(ActiveFault(name, target, mag, t_us, dict(d)))
             self._dirty = True
         elif ev.code == "FAULT_CLEARED":
             name = str((ev.data or {}).get("fault", ""))
@@ -357,8 +362,18 @@ class Plant:
             if self._dropped(g, src.source_id):
                 src.skip()
                 continue
-            out.append(src.make(t_us, PowerReading(channel=g, voltage_v=round(v, 5), current_a=round(pw / v, 6),
-                                                   power_w=round(pw, 6))))
+            current_a = pw / v if abs(v) >= 1e-6 else 0.0
+            out.append(
+                src.make(
+                    t_us,
+                    PowerReading(
+                        channel=g,
+                        voltage_v=round(v, 5),
+                        current_a=round(current_a, 6),
+                        power_w=round(pw, 6),
+                    ),
+                )
+            )
         return out
 
     # ------------------------------------------------------------------ queries

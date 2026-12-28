@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 import pytest
+
 from zvezda.fusion.models import LidarScan, RadarFrame, RadarTarget
 from zvezda.sim.scene import Obstacle, Scene, default_prox_ops_scene, raycast_2d
 from zvezda.sim.sensors import (

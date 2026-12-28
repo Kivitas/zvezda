@@ -436,14 +436,14 @@ module zvezda_avionics #(
     /* verilator lint_off UNUSEDSIGNAL */
     wire               cs_a_in_ready, cs_b_in_ready;
     wire [7:0]         cs_a_ch, cs_b_ch;
-    wire               cs_b_out_valid;
     /* verilator lint_on UNUSEDSIGNAL */
-    wire               cs_a_out_valid;
+    wire               cs_a_out_valid, cs_b_out_valid;
     wire        [7:0]  cs_a_flags, cs_b_flags;
     wire signed [15:0] cs_a_res, cs_b_res;
     wire        [31:0] cs_a_gpos, cs_b_gpos;
     wire        [31:0] cs_a_gneg, cs_b_gneg;
 
+    (* keep = "true", syn_preserve = 1 *)
     cusum_detector #(
         .CHANNEL       (8'd0),
         .K             (CUSUM_K),
@@ -465,6 +465,7 @@ module zvezda_avionics #(
         .out_g_neg   (cs_a_gneg)
     );
 
+    (* keep = "true", syn_preserve = 1 *)
     cusum_detector #(
         .CHANNEL       (8'd0),
         .K             (CUSUM_K),
@@ -488,10 +489,11 @@ module zvezda_avionics #(
 
     wire        dup_mismatch;
     wire [15:0] dup_mismatch_count;
+    (* keep = "true", syn_preserve = 1 *)
     dup_compare #(.WIDTH(88)) u_dup_cmp (
         .clk           (clk),
         .rst           (rst),
-        .en            (cs_a_out_valid),
+        .en            (cs_a_out_valid || cs_b_out_valid),
         .a             ({cs_a_flags, cs_a_res, cs_a_gpos, cs_a_gneg}),
         .b             ({cs_b_flags, cs_b_res, cs_b_gpos, cs_b_gneg}),
         .mismatch      (dup_mismatch),
@@ -772,7 +774,7 @@ module zvezda_avionics #(
     wire tm_idle_all = (tm_state == TM_IDLE) && !pend_any && !probe_dump_active;
 
     // Gate accepting next TC until prior TC's TM packets drain into ccsds_framer
-    // (incoming UART TCs wait safely inside ccsds_deframer's 128-byte BRAM ring).
+    // (incoming UART TCs wait safely inside ccsds_deframer's 64-byte BRAM ring).
     assign tc_ready       = (tc_state == TC_RECV) && tm_idle_all;
     assign echo_out_ready = !inject_mode_q && !pend_echo;
 
@@ -1142,9 +1144,6 @@ module zvezda_avionics #(
                                 tc_state     <= TC_RECV;
                                 tc_rx_len_q  <= 4'd0;
                             end else begin
-                                inject_time_q <= tc_t_us;
-                                if (tc_do_tick_q)
-                                    last_tick_t_us_q <= tc_t_us;
                                 case (tc_buf_0)
                                     ZV_INJECT_KIND_THERMAL: begin
                                         if (tc_buf_1 >= 8'd10) begin
@@ -1154,6 +1153,9 @@ module zvezda_avionics #(
                                             tc_state     <= TC_RECV;
                                             tc_rx_len_q  <= 4'd0;
                                         end else begin
+                                            inject_time_q <= tc_t_us;
+                                            if (tc_do_tick_q)
+                                                last_tick_t_us_q <= tc_t_us;
                                             tc_state <= TC_POST1;
                                         end
                                     end
@@ -1165,6 +1167,9 @@ module zvezda_avionics #(
                                             tc_state     <= TC_RECV;
                                             tc_rx_len_q  <= 4'd0;
                                         end else begin
+                                            inject_time_q <= tc_t_us;
+                                            if (tc_do_tick_q)
+                                                last_tick_t_us_q <= tc_t_us;
                                             pend_pwr   <= 1'b1;
                                             pw_flags_q <= {
                                                 ZV_PROTECTED_GROUP_MASK[tc_buf_1[1:0]],
@@ -1180,6 +1185,9 @@ module zvezda_avionics #(
                                         end
                                     end
                                     ZV_INJECT_KIND_RESIDUAL: begin
+                                        inject_time_q <= tc_t_us;
+                                        if (tc_do_tick_q)
+                                            last_tick_t_us_q <= tc_t_us;
                                         dup_b_mask_q <= 16'd0;
                                         pend_ack     <= 1'b1;
                                         ack_status_q <= ZV_TC_ACK_COMPLETED[1:0];
@@ -1210,7 +1218,7 @@ module zvezda_avionics #(
                 TC_POST1: begin
                     case (tc_apid_q)
                         ZV_APID_TC_HEARTBEAT: begin
-                            if (sup_ev_valid) begin
+                            if (sup_ev_valid && !pend_event) begin
                                 pend_event   <= 1'b1;
                                 ev_code_lo_q <= sup_ev_code[3:0];
                                 ev_sev_q     <= sup_ev_sev[1:0];
@@ -1220,7 +1228,7 @@ module zvezda_avionics #(
                                 ev_lim_lo_q  <= sup_ev_lim[16:0];
                                 ev_lim_neg_q <= sup_ev_lim[31];
                             end
-                            if (sup_mc_valid) begin
+                            if (sup_mc_valid && !pend_mode) begin
                                 pend_mode   <= 1'b1;
                                 mc_from_q   <= sup_mc_from;
                                 mc_to_q     <= sup_mc_to;
@@ -1241,7 +1249,7 @@ module zvezda_avionics #(
                                 ack_status_q <= ZV_TC_ACK_COMPLETED[1:0];
                                 ack_reason_q <= ZV_TC_REASON_OK[4:0];
                             end
-                            if (sup_ev_valid) begin
+                            if (sup_ev_valid && !pend_event) begin
                                 pend_event   <= 1'b1;
                                 ev_code_lo_q <= sup_ev_code[3:0];
                                 ev_sev_q     <= sup_ev_sev[1:0];
@@ -1251,7 +1259,7 @@ module zvezda_avionics #(
                                 ev_lim_lo_q  <= sup_ev_lim[16:0];
                                 ev_lim_neg_q <= sup_ev_lim[31];
                             end
-                            if (sup_mc_valid) begin
+                            if (sup_mc_valid && !pend_mode) begin
                                 pend_mode   <= 1'b1;
                                 mc_from_q   <= sup_mc_from;
                                 mc_to_q     <= sup_mc_to;
@@ -1277,7 +1285,7 @@ module zvezda_avionics #(
                                 ack_status_q <= ZV_TC_ACK_COMPLETED[1:0];
                                 ack_reason_q <= ZV_TC_REASON_OK[4:0];
                             end else begin
-                                if (sup_ev_valid) begin
+                                if (sup_ev_valid && !pend_event) begin
                                     pend_event   <= 1'b1;
                                     ev_code_lo_q <= sup_ev_code[3:0];
                                     ev_sev_q     <= sup_ev_sev[1:0];
@@ -1287,7 +1295,7 @@ module zvezda_avionics #(
                                     ev_lim_lo_q  <= sup_ev_lim[16:0];
                                     ev_lim_neg_q <= sup_ev_lim[31];
                                 end
-                                if (sup_mc_valid) begin
+                                if (sup_mc_valid && !pend_mode) begin
                                     pend_mode   <= 1'b1;
                                     mc_from_q   <= sup_mc_from;
                                     mc_to_q     <= sup_mc_to;
@@ -1314,7 +1322,7 @@ module zvezda_avionics #(
                     end
                     if (tc_apid_q == ZV_APID_TC_INJECT_SAMPLE &&
                         tc_buf_0 == ZV_INJECT_KIND_THERMAL) begin
-                        if (sup_ev_valid) begin
+                        if (sup_ev_valid && !pend_event) begin
                             pend_event   <= 1'b1;
                             ev_code_lo_q <= sup_ev_code[3:0];
                             ev_sev_q     <= sup_ev_sev[1:0];
@@ -1324,7 +1332,7 @@ module zvezda_avionics #(
                             ev_lim_lo_q  <= sup_ev_lim[16:0];
                             ev_lim_neg_q <= sup_ev_lim[31];
                         end
-                        if (sup_mc_valid) begin
+                        if (sup_mc_valid && !pend_mode) begin
                             pend_mode   <= 1'b1;
                             mc_from_q   <= sup_mc_from;
                             mc_to_q     <= sup_mc_to;

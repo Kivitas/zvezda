@@ -4,13 +4,8 @@
 // Pure Verilog-2005 localparams: `include inside a module body (no include guard).
 // Sources (sha256):
 //   config/thermal/lab_rig.yaml  7768e7fd5643dbb92c767107698e032d4c3784218e2a1863d35960b161eaad7e
-//   config/fdir/supervisor.yaml  f6f982b18ea7b2263b67fc65c92ec5db25f32b69f3e804c5937f574287c8995e
+//   config/fdir/supervisor.yaml  d9e52cc4719a43755cec9ac2fd9be47cf7c374df0c173d09d3d9fe3c40efbce6
 //   config/fdir/modes.yaml  fd40bf048b2bbb86b24f962d24d1c0dd83e5c0c2154bfefce878a6f90a9c506e
-//
-// NOTE (Phase 5 reconciliation):
-//   'battery' critical_c (55 C = 7040 Q7) <= red limit_c (60 C = 7680 Q7) in YAML.
-//   Values are emitted faithfully from YAML to match tools/gen_fw_config.py
-//   and core/zvezda/fdir/supervisor.py.
 
 /* verilator lint_off UNUSEDPARAM */
 // ---------------------------------------------------------------- counts & indices
@@ -60,7 +55,7 @@ localparam signed [15:0] ZV_NODE_STRUCTURE_YELLOW_Q7 = 16'sd7680;  // 60 C
 localparam signed [15:0] ZV_NODE_STRUCTURE_CRIT_Q7   = 16'sd10880;  // 85 C
 localparam signed [15:0] ZV_NODE_BATTERY_RED_Q7    = 16'sd7680;  // 60 C
 localparam signed [15:0] ZV_NODE_BATTERY_YELLOW_Q7 = 16'sd6400;  // 50 C
-localparam signed [15:0] ZV_NODE_BATTERY_CRIT_Q7   = 16'sd7040;  // 55 C  // WARNING: <= red
+localparam signed [15:0] ZV_NODE_BATTERY_CRIT_Q7   = 16'sd9600;  // 75 C
 localparam signed [15:0] ZV_NODE_REGULATOR_RED_Q7    = 16'sd12800;  // 100 C
 localparam signed [15:0] ZV_NODE_REGULATOR_YELLOW_Q7 = 16'sd11520;  // 90 C
 localparam signed [15:0] ZV_NODE_REGULATOR_CRIT_Q7   = 16'sd14720;  // 115 C

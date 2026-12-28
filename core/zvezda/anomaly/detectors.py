@@ -172,6 +172,8 @@ class Cusum:
 
     def update(self, z: float, t_us: int) -> list[Alarm]:
         """Feed one standardised sample taken at ``t_us``; return new alarms (0..2)."""
+        if not math.isfinite(z):
+            return []
         out: list[Alarm] = []
         if self.s_pos == 0.0:
             self._onset_pos = t_us
@@ -234,6 +236,8 @@ class Ewma:
 
     def update(self, z: float, t_us: int) -> list[Alarm]:
         """Feed one standardised sample; return new alarms (0..1)."""
+        if not math.isfinite(z):
+            return []
         if self.w <= 0.0:
             self._onset_pos = t_us
         if self.w >= 0.0:

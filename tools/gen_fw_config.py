@@ -120,9 +120,20 @@ def build(thermal_path: Path, rules_path: Path, modes_path: Path) -> str:
 
     # --- supervisor.yaml (same keys and defaults as supervisor.py)
     th = rules["thermal"]
-    yellow = {n: red[n] - th["yellow_margin_c"] for n in node_ids}
+    yellow_margin = float(th["yellow_margin_c"])
+    crit_margin = float(th["critical_margin_c"])
+    yellow = {n: red[n] - yellow_margin for n in node_ids}
+    node_crit = {str(n["id"]): float(n["critical_c"]) for n in nodes if "critical_c" in n}
     crit_over = th.get("critical_c") or {}
-    critical = {n: float(crit_over.get(n, red[n] + th["critical_margin_c"])) for n in node_ids}
+    critical = {
+        n: node_crit[n] if n in node_crit else float(crit_over.get(n, red[n] + crit_margin))
+        for n in node_ids
+    }
+    for n in node_ids:
+        if not (yellow[n] < red[n]):
+            raise ValueError(f"thermal limit for {n!r}: yellow_c ({yellow[n]}) >= red_c ({red[n]})")
+        if not (critical[n] > red[n]):
+            raise ValueError(f"thermal limit for {n!r}: critical_c ({critical[n]}) <= red_c ({red[n]})")
     pl = rules.get("plausibility") or {}
     lo, hi = pl.get("range_c", (-100.0, 150.0))
     pw = rules["power"]
@@ -221,6 +232,7 @@ def build(thermal_path: Path, rules_path: Path, modes_path: Path) -> str:
         ("external_cause_mask", f"0x{ext_mask:02x}u"),
         ("cmd_max_load_w", _f(cmd.get("max_load_w", 10.0))),
         ("cmd_hazard_factor", _f(cmd.get("hazard_load_factor", 1.5))),
+        ("fixed_mask", f"0x{gmask(fixed):02x}u"),
     ]
     for i, (k, v) in enumerate(ent):
         L.append(f"  .{k} = {v}{',' if i < len(ent) - 1 else ''} \\")

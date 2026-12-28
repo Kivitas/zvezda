@@ -45,6 +45,10 @@ class FarResult:
 
 def poisson_upper(n: int, conf: float = 0.95) -> float:
     """Exact one-sided upper confidence bound on a Poisson mean given ``n`` events."""
+    if n < 0:
+        raise ValueError("n must be >= 0")
+    if not (0.0 < conf < 1.0):
+        raise ValueError("conf must be in (0, 1)")
     return float(chi2.ppf(conf, 2 * (n + 1)) / 2.0)
 
 
@@ -71,6 +75,8 @@ class CurvePoint:
 
 
 def _whiten(trace: np.ndarray, warmup: int) -> np.ndarray:
+    if warmup < 1 or len(trace) <= warmup:
+        raise ValueError("trace length must exceed warmup (>= 1)")
     mu, phi, sigma = Whitener.fit(trace[:warmup])
     x = trace - mu
     z = np.empty(len(x) - warmup)
@@ -84,6 +90,8 @@ def _cusum_alarm_idx(z: np.ndarray, k: float, hs: np.ndarray, start: int = 0) ->
     sn = np.zeros_like(hs)
     alarms: list[list[int]] = [[] for _ in hs]
     for i in range(start, len(z)):
+        if not np.isfinite(z[i]):
+            continue
         sp = np.maximum(0.0, sp + z[i] - k)
         sn = np.maximum(0.0, sn - z[i] - k)
         hit = (sp > hs) | (sn > hs)

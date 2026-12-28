@@ -15,7 +15,7 @@ thermal:
   persist_s: 0.5
   hysteresis_c: 2.0            # a yellow/red flag clears below limit - hysteresis
   critical_margin_c: 15.0      # critical = red + margin -> SURVIVAL
-  critical_c: {battery: 55.0}  # per-node override
+  critical_c: {}               # optional global per-node override (prefer node critical_c in thermal YAML)
 plausibility:                  # onboard L0 checks per (node, source); works with ground disconnected
   range_c: [-100.0, 150.0]     # outside = sensor fault (DS18B20 range is -55..125 degC)
   max_rate_c_per_s: 10.0       # |dT/dt| between two samples of one source above this = sensor fault

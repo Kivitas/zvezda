@@ -160,13 +160,16 @@ def _build(tmp: Path, name: str, thermal: Path, rules: dict) -> Variant:
     nodes, groups, sources = [], [], []
     i = 0
     while (nm := lib.zv_node_name(probe, i)) is not None:
-        nodes.append(nm.decode()); i += 1
+        nodes.append(nm.decode())
+        i += 1
     i = 0
     while (nm := lib.zv_group_name(probe, i)) is not None:
-        groups.append(nm.decode()); i += 1
+        groups.append(nm.decode())
+        i += 1
     i = 0
     while (nm := lib.zv_source_name(probe, i)) is not None:
-        sources.append(nm.decode()); i += 1
+        sources.append(nm.decode())
+        i += 1
     assert nodes == list(limits.limit_c) and groups == sorted(limits.nominal_w)
     return Variant(name, thermal, rules, lib, nodes, groups, sources, limits)
 

@@ -36,7 +36,7 @@ nodes:
   - {id: structure, name: Structure / main deck, subsystem: structure, C_j_per_k: 1200.0,
      pos: [0.0, 0.0, -0.08], size: [0.27, 0.27, 0.012], limit_c: 70.0, limit_lo_c: -30.0}
   - {id: battery, name: Battery pack, subsystem: power, C_j_per_k: 220.0,
-     pos: [0.06, -0.06, -0.05], size: [0.08, 0.06, 0.04], limit_c: 45.0, limit_lo_c: 0.0}
+     pos: [0.06, -0.06, -0.05], size: [0.08, 0.06, 0.04], limit_c: 45.0, critical_c: 55.0, limit_lo_c: 0.0}
   - {id: regulator, name: DC/DC regulator, subsystem: power, C_j_per_k: 4.0,
      pos: [-0.07, -0.07, -0.065], size: [0.03, 0.03, 0.008], limit_c: 100.0, limit_lo_c: -40.0}
   - {id: mcu, name: OBC microcontroller, subsystem: avionics, C_j_per_k: 25.0,

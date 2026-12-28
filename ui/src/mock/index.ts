@@ -258,7 +258,7 @@ export class MockSim implements DataSource {
 
   // ---------------------------------------------------------------- DataSource
   async health() {
-    return { ok: true, mode: this.mode, t_us: this.t * 1e6, running: this.running };
+    return { ok: true, mode: this.mode, t_us: Math.round(this.t * 1e6), running: this.running };
   }
   async model() {
     return MOCK_MODEL;

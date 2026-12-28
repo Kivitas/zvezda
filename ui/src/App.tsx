@@ -5,7 +5,7 @@ import { MockSim } from './mock';
 import { useStore } from './store/store';
 import { FaultLab } from './components/FaultLab';
 import { ForecastPanel } from './components/Forecast';
-import { FusionView } from './components/FusionView';
+import { FusionErrorBoundary, FusionView } from './components/FusionView';
 import { Header } from './components/Header';
 import { HilPanel } from './components/Hil';
 import { IncidentsPanel } from './components/Incidents';
@@ -72,7 +72,7 @@ export function App() {
 
   useEffect(() => {
     if (!source) return;
-    const { apply, setLink } = useStore.getState();
+    const { apply, seedMode, setLink } = useStore.getState();
     let live = true;
     let retry: ReturnType<typeof setTimeout>;
     const load = () =>
@@ -86,10 +86,12 @@ export function App() {
       );
     void load();
     // the stream only carries changes, so seed the mode from /api/health
-    void source.health().then((h) => {
-      const { data } = useStore.getState();
-      if (live && !data.mode) data.mode = h.mode;
-    });
+    void source
+      .health()
+      .then((h) => {
+        if (live) seedMode(h.mode);
+      })
+      .catch(() => {});
     const stop = source.subscribe(apply, setLink);
     return () => {
       live = false;
@@ -170,11 +172,13 @@ export function App() {
             <FaultLab source={source} model={model} />
           </div>
           <div className="col col-mid">
-            <Panel title="3D twin" className="area-twin" aside={<span className="muted">Drag to orbit, click a part to inspect it</span>}>
-              <Suspense fallback={<p className="muted">Loading 3D view.</p>}>
-                <Twin3D model={model} />
-              </Suspense>
-            </Panel>
+            <FusionErrorBoundary title="3D twin" className="area-twin">
+              <Panel title="3D twin" className="area-twin" aside={<span className="muted">Drag to orbit, click a part to inspect it</span>}>
+                <Suspense fallback={<p className="muted">Loading 3D view.</p>}>
+                  <Twin3D model={model} />
+                </Suspense>
+              </Panel>
+            </FusionErrorBoundary>
             <div className="mid-bottom">
               <TimelinePanel />
               <IncidentsPanel source={source} />

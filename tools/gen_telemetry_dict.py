@@ -133,9 +133,11 @@ def parse_apids(path: Path) -> tuple[dict[str, int], int]:
     apid_by_type: dict[str, int] | None = None
     node_step: int | None = None
     for node in tree.body:
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
-            if node.target.id == "APID_BY_TYPE" and node.value is not None:
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            if node.target.id == "APID_BY_TYPE":
                 apid_by_type = {str(k): int(v) for k, v in ast.literal_eval(node.value).items()}
+            elif node.target.id == "NODE_APID_STEP":
+                node_step = int(ast.literal_eval(node.value))
         elif isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == "APID_BY_TYPE":
@@ -304,7 +306,6 @@ def _render_thermal_tables(
         "| Node ID | Channel | Name | Subsystem | Units | Lower Limit | Yellow Limit | Red Limit | Critical Limit | Safe Node |",
         "|---|---|---|---|---|---|---|---|---|---|",
     ]
-    inverted_limits: list[tuple[str, float, float]] = []
     for node in cfg.get("nodes", []):
         if "limit_c" not in node:
             continue
@@ -312,10 +313,19 @@ def _render_thermal_tables(
         red = float(node["limit_c"])
         lo = node.get("limit_lo_c")
         yellow = red - yellow_margin
-        crit = crit_over.get(nid, red + crit_margin)
-        if crit < red:
-            inverted_limits.append((nid, red, crit))
-        crit_note = " (override)" if nid in crit_over else ""
+        if not (yellow < red):
+            raise ValueError(f"thermal limit for {nid!r}: yellow_c ({yellow}) >= red_c ({red})")
+        if "critical_c" in node:
+            crit = float(node["critical_c"])
+            crit_note = " (override)"
+        elif nid in crit_over:
+            crit = crit_over[nid]
+            crit_note = " (override)"
+        else:
+            crit = red + crit_margin
+            crit_note = ""
+        if not (crit > red):
+            raise ValueError(f"thermal limit for {nid!r}: critical_c ({crit}) <= red_c ({red})")
         lines.append(
             f"| `{nid}` | `thermal.{nid}` | {_esc(str(node.get('name', nid)))} | "
             f"`{node.get('subsystem', '')}` | °C | "
@@ -323,15 +333,6 @@ def _render_thermal_tables(
             f"{_fmt_num(yellow)} | {_fmt_num(red)} | {_fmt_num(crit)}{crit_note} | "
             f"{'yes' if nid in safe_nodes else 'no'} |"
         )
-    if inverted_limits:
-        lines.append("")
-        for nid, red, crit in inverted_limits:
-            lines.append(
-                f"> **Warning:** `{nid}` has **Critical Limit `{_fmt_num(crit)} °C` < "
-                f"Red Limit `{_fmt_num(red)} °C`** because `config/fdir/supervisor.yaml:18` "
-                f"sets a global override `critical_c: {{{nid}: {_fmt_num(crit)}}}` matching "
-                f"`spacecraft.yaml`'s `45.0 °C` red limit (flag for reconciliation in Phase 5)."
-            )
 
     lines += [
         "",
@@ -541,6 +542,11 @@ def build(
     cmd = rules["commands"]
     heater_groups = ", ".join(f"`{g}`" for g in (cmd.get("heater_groups") or []))
 
+    crit_over_items = ", ".join(
+        f"{k}: {_fmt_num(v)} °C" for k, v in (th.get("critical_c") or {}).items()
+    )
+    crit_extra = f" (global overrides: {crit_over_items})" if crit_over_items else ""
+
     lines += [
         "",
         "## 3. Thermal & Power Channel Dictionary",
@@ -552,7 +558,7 @@ def build(
         f"- **Yellow limit:** `limit_c - yellow_margin_c` (`yellow_margin_c = {_fmt_num(th['yellow_margin_c'])} °C`) -> raises L1 `FDIR_LIMIT_YELLOW` warning.",
         f"- **Red limit:** `limit_c` -> trips L2 `FDIR_LIMIT_RED` + `SAFE` after `persist_s = {_fmt_num(th['persist_s'])} s` (`hysteresis_c = {_fmt_num(th['hysteresis_c'])} °C`).",
         (
-            f"- **Critical limit:** per-node `critical_c` override (`{', '.join(f'{k}: {_fmt_num(v)} °C' for k, v in (th.get('critical_c') or {}).items())}`) "
+            f"- **Critical limit:** per-node `critical_c` in the thermal YAML{crit_extra} "
             f"or `limit_c + critical_margin_c` (`critical_margin_c = {_fmt_num(th['critical_margin_c'])} °C`) -> `SURVIVAL`."
         ),
         (
@@ -589,10 +595,9 @@ def build(
         "Note on `lab_rig.yaml` vs `spacecraft.yaml`:",
         "- In `lab_rig.yaml`, `bus_5v` is marked `switchable: false` (the heater board has no switch on the 5 V dummy loads), so FDIR treats it as protected and never caps or sheds it; an overcurrent still triggers `SAFE`.",
         (
-            "- **Warning (Phase 5 reconciliation):** in `config/fdir/supervisor.yaml:18`, the global override "
-            "`critical_c: {battery: 55.0}` matches `spacecraft.yaml`'s `45 °C` red limit (`45 -> 55 °C`), "
-            "but on `lab_rig.yaml` (`limit_c: 60.0` on the battery-emulator resistor) it leaves "
-            "**Critical Limit `55.0 °C` < Red Limit `60.0 °C`**. Flagged for reconciliation in Phase 5."
+            "- In `spacecraft.yaml`, `battery` defines a node-level `critical_c: 55.0` override "
+            "(above its `45.0 °C` red limit); in `lab_rig.yaml`, `battery` inherits "
+            "`limit_c + critical_margin_c = 75.0 °C` (above its `60.0 °C` red limit)."
         ),
         "",
     ]

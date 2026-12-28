@@ -111,6 +111,7 @@ class FusionStage:
         }
         self._rate_checks = {ch: RateCheck(self.max_rate_mps) for ch in channels}
         self._prev_range: dict[int, float | None] = {ch: None for ch in channels}
+        self._prev_t_us: dict[int, int | None] = {ch: None for ch in channels}
         self._stuck_count: dict[int, int] = {ch: 0 for ch in channels}
         self._stuck_first_t_us: dict[int, int] = {ch: 0 for ch in channels}
         self._stuck_armed: dict[int, bool] = {ch: True for ch in channels}
@@ -217,6 +218,7 @@ class FusionStage:
         if not reading.valid or reading.range_m is None or reading.in_dead_zone:
             self._stuck_count[ch] = 0
             self._prev_range[ch] = None
+            self._prev_t_us[ch] = None
             self._stuck_armed[ch] = True
             if ch in self._isolated:
                 self._recovery_good[ch] = 0
@@ -317,7 +319,13 @@ class FusionStage:
         # L1 recovery after N consecutive valid, changing, in-range samples.
         elif ch in self._isolated:
             in_bounds = mount.min_range_m <= r <= mount.max_range_m
-            if in_bounds and not range_alarms and changed:
+            prev_t = self._prev_t_us[ch]
+            rate_ok = prev_t is None or (
+                t_us > prev_t
+                and abs(r - (prev_r if prev_r is not None else r)) / ((t_us - prev_t) * 1e-6)
+                <= self.max_rate_mps
+            )
+            if in_bounds and not range_alarms and not rate_alarms and rate_ok and changed:
                 self._recovery_good[ch] += 1
             else:
                 self._recovery_good[ch] = 0
@@ -348,7 +356,10 @@ class FusionStage:
                     self._mode_history.append(mc_env)
                     emitted.append(mc_env)
 
-        self._prev_range[ch] = r
+        prev_t = self._prev_t_us[ch]
+        if prev_t is None or t_us > prev_t:
+            self._prev_range[ch] = r
+            self._prev_t_us[ch] = t_us
         return emitted
 
     def step(self, dt_s: float = 0.18) -> FusionSnapshot:

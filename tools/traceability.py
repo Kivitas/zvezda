@@ -1,6 +1,8 @@
 """Generate docs/traceability.md from requirements/*.yaml and core/tests.
 
-Usage (from the repository root):  python3 tools/traceability.py
+Usage (from the repository root):
+    python3 tools/traceability.py          # regenerate docs/traceability.md
+    python3 tools/traceability.py --check  # exit 1 if docs/traceability.md is stale
 
 Linked tests for a requirement are the union of:
   * names listed in the requirement's `tests:` field, and
@@ -13,6 +15,7 @@ Dependencies: Python standard library and PyYAML only.
 
 from __future__ import annotations
 
+import argparse
 import ast
 import re
 import sys
@@ -29,11 +32,16 @@ OUT = ROOT / "docs" / "traceability.md"
 def load_requirements() -> list[dict]:
     """Read every requirements/*.yaml file and return the requirement entries in file order."""
     reqs: list[dict] = []
+    seen: set[str] = set()
     for path in sorted(REQ_DIR.glob("*.yaml")):
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         for entry in data.get("requirements", []):
             if "id" not in entry:
                 raise ValueError(f"{path}: requirement without an id: {entry!r}")
+            rid = str(entry["id"])
+            if rid in seen:
+                raise ValueError(f"{path}: duplicate requirement id: {rid!r}")
+            seen.add(rid)
             entry.setdefault("tests", [])
             entry.setdefault("method", "")
             entry.setdefault("text", "")
@@ -45,7 +53,11 @@ def find_tests_mentioning(req_ids: list[str]) -> dict[str, list[str]]:
     """Scan test files for test functions whose name or docstring mentions a requirement ID."""
     found: dict[str, list[str]] = {rid: [] for rid in req_ids}
     # Function names cannot contain hyphens, so accept ZV_FDIR_002 as well as ZV-FDIR-002.
-    patterns = {rid: re.compile(re.escape(rid).replace("\\-", "[-_]")) for rid in req_ids}
+    # Anchor with non-alphanumeric boundaries so short IDs never match longer prefixes.
+    patterns = {
+        rid: re.compile(rf"(?<![A-Za-z0-9]){re.escape(rid).replace(r'\-', '[-_]')}(?![A-Za-z0-9])")
+        for rid in req_ids
+    }
     if not TEST_DIR.is_dir():
         return found
     for path in sorted(TEST_DIR.rglob("test_*.py")):
@@ -92,14 +104,40 @@ def build_table(reqs: list[dict], mentioned: dict[str, list[str]]) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
-    """Write docs/traceability.md and print a one-line summary."""
+def main(argv: list[str] | None = None) -> int:
+    """Write docs/traceability.md (or verify it with --check) and print a one-line summary."""
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument(
+        "--check",
+        action="store_true",
+        help="do not write; exit 1 if docs/traceability.md is missing or stale",
+    )
+    args = ap.parse_args(argv)
+
     reqs = load_requirements()
     mentioned = find_tests_mentioning([str(r["id"]) for r in reqs])
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(build_table(reqs, mentioned), encoding="utf-8")
+    rendered = build_table(reqs, mentioned)
     covered = sum(1 for r in reqs if r["tests"] or mentioned.get(str(r["id"])))
-    print(f"traceability: {covered}/{len(reqs)} covered -> {OUT.relative_to(ROOT)}")
+
+    try:
+        out_label = OUT.relative_to(ROOT).as_posix()
+    except ValueError:
+        out_label = str(OUT)
+
+    if args.check:
+        cur = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
+        if cur != rendered:
+            print(
+                f"{out_label} is stale: run python3 tools/traceability.py",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"traceability: {covered}/{len(reqs)} covered (up to date: {out_label})")
+        return 0
+
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(rendered, encoding="utf-8")
+    print(f"traceability: {covered}/{len(reqs)} covered -> {out_label}")
     return 0
 
 

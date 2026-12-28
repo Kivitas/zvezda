@@ -24,6 +24,7 @@ from typing import Any
 from zvezda.ccsds import (
     APID_BY_TYPE,
     TC,
+    TM,
     CrcError,
     Packet,
     PacketError,
@@ -174,6 +175,9 @@ class IngestBase:
             self._handle_packet(st, channel, pkt, t_rx)
 
     def _handle_packet(self, st: _Node, channel: str, pkt: Packet, t_rx: int) -> None:
+        if pkt.packet_type != TM:
+            st.stats.rejected += 1
+            return
         try:
             env = packet_to_envelope(pkt)
         except (PacketError, ValueError):
@@ -329,7 +333,7 @@ class MqttIngest(IngestBase):
 
     def _on_message(self, client: Any, userdata: Any, msg: Any) -> None:
         parts = msg.topic.split("/")
-        if len(parts) != 3 or msg.retain:     # retained telemetry would be stale
+        if len(parts) != 3 or parts[0] != "zvezda" or msg.retain:     # retained telemetry would be stale
             return
         try:
             self.handle_message(parts[1], parts[2], msg.payload)
@@ -350,10 +354,11 @@ class SerialIngest(IngestBase):
     their Housekeeping keys, since there are no topics.
     """
 
-    def __init__(self, node: str = "fpga1", port: str | None = None, *, baud: int = 921600,
+    def __init__(self, node: str = "fpga1", port: str | None = None, *, baud: int = 115200,
                  stream: Any | None = None, clock: GroundClock | None = None,
                  heartbeat_s: float = 1.0, sync_period_s: float = 5.0) -> None:
         super().__init__((node,), clock, heartbeat_s=heartbeat_s, sync_period_s=sync_period_s)
+        self._owns_stream = stream is None
         if stream is None:
             try:
                 import serial  # type: ignore[import-not-found]
@@ -363,6 +368,7 @@ class SerialIngest(IngestBase):
         self.node = node
         self.stream = stream
         self.framer = PacketFramer(max_data_len=1024)
+        self._write_lock = threading.Lock()
         self._reader: threading.Thread | None = None
         self._open = False
 
@@ -383,6 +389,9 @@ class SerialIngest(IngestBase):
         if self._reader is not None:
             self._reader.join(timeout=2.0)
             self._reader = None
+        if self._owns_stream:
+            with contextlib.suppress(Exception):
+                self.stream.close()
 
     def feed(self, chunk: bytes) -> None:
         """Push received bytes through the framer."""
@@ -404,5 +413,6 @@ class SerialIngest(IngestBase):
                 self._stop.wait(0.01)
 
     def _transmit(self, node: str, data: bytes) -> bool:
-        self.stream.write(data)
+        with self._write_lock:
+            self.stream.write(data)
         return True

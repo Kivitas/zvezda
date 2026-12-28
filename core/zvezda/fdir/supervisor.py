@@ -77,6 +77,15 @@ class Supervisor(Stage):
         self.policy = policy.with_fixed(policy.fixed | limits.fixed_groups)
         self.kind = kind
         self.self_test_ok = self_test_ok
+        th = rules["thermal"]
+        yellow_margin = float(th["yellow_margin_c"])
+        for node, red in limits.limit_c.items():
+            yellow = red - yellow_margin
+            if not (yellow < red):
+                raise ValueError(f"thermal limit for {node!r}: yellow_c ({yellow}) >= red_c ({red})")
+            crit = self._critical_limit(node, red)
+            if not (crit > red):
+                raise ValueError(f"thermal limit for {node!r}: critical_c ({crit}) <= red_c ({red})")
         self.reset()
 
     @classmethod
@@ -123,10 +132,21 @@ class Supervisor(Stage):
         return {s: st for s, st in self._src.get(node, {}).items()
                 if f"thermal.{node}{_SRC_SEP}{s}" not in self.isolated}
 
+    def _critical_limit(self, node: str, red: float) -> float:
+        """Critical temperature limit: node-level override, else rules override, else red + margin."""
+        if node in self.limits.critical_c:
+            return float(self.limits.critical_c[node])
+        th = self.rules["thermal"]
+        crit_over = th.get("critical_c") or {}
+        if node in crit_over:
+            return float(crit_over[node])
+        return red + float(th["critical_margin_c"])
+
     def hot_nodes(self) -> list[str]:
         """Nodes where a trusted source is at or above red (or not yet back below hysteresis)."""
         return sorted(n for n in self._src if n in self.limits.limit_c
-                      and any(st.red or st.last_c >= self.limits.limit_c[n] for st in self._valid(n).values()))
+                      and any(st.red or st.critical or st.last_c >= self.limits.limit_c[n]
+                              for st in self._valid(n).values()))
 
     def blind_nodes(self) -> list[str]:
         """Nodes with no trusted temperature source (their heating loads are held off)."""
@@ -251,6 +271,8 @@ class Supervisor(Stage):
         channel = f"power.{group}"
         if group not in self.limits.nominal_w or not math.isfinite(power_w) or power_w < 0:
             return False, [self._blocked(t_us, channel, power_w, 0.0, "rejected")]
+        if group in self.limits.fixed_groups and power_w != self.commanded[group]:
+            return False, [self._blocked(t_us, channel, power_w, self.commanded[group], "rejected")]
         why = self.load_interlock(group, power_w, authorised)
         if why:
             return False, [self._blocked(t_us, channel, power_w, self.commanded[group], "blocked", why)]
@@ -340,7 +362,7 @@ class Supervisor(Stage):
             return out   # an untrusted source never drives limits (another source still can)
 
         yellow = red - cfg["yellow_margin_c"]
-        critical = cfg["critical_c"].get(r.node, red + cfg["critical_margin_c"])
+        critical = self._critical_limit(r.node, red)
         hyst = cfg["hysteresis_c"]
         if v >= yellow and not st.yellow:
             st.yellow = True

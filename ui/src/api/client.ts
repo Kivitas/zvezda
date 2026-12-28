@@ -8,18 +8,30 @@ import type {
   VcdData,
 } from '../types';
 
-async function req<T>(path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
-  const res = await fetch(path, {
-    method: body === undefined ? 'GET' : 'POST',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '');
-    throw new Error(`${path} returned ${res.status} ${detail.slice(0, 200)}`);
+async function req<T>(path: string, body?: unknown, timeoutMs = 8000, signal?: AbortSignal): Promise<T> {
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', onParentAbort, { once: true });
   }
-  return (await res.json()) as T;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(path, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`${path} returned ${res.status} ${detail.slice(0, 200)}`);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onParentAbort);
+  }
 }
 
 export const httpSource: DataSource = {
@@ -41,13 +53,19 @@ export const httpSource: DataSource = {
     let closed = false;
     let delay = 500;
     const open = () => {
+      if (closed) return;
       const proto = location.protocol === 'https:' ? 'wss' : 'ws';
       ws = new WebSocket(`${proto}://${location.host}/ws/telemetry`);
       ws.onopen = () => {
+        if (closed) {
+          ws?.close();
+          return;
+        }
         delay = 500;
         onLink(true);
       };
       ws.onmessage = (m) => {
+        if (closed) return;
         try {
           const data = JSON.parse(String(m.data)) as { batch?: Envelope[] };
           if (data.batch) onBatch(data.batch);
@@ -56,11 +74,10 @@ export const httpSource: DataSource = {
         }
       };
       ws.onclose = () => {
+        if (closed) return;
         onLink(false);
-        if (!closed) {
-          timer = setTimeout(open, delay);
-          delay = Math.min(delay * 2, 5000);
-        }
+        timer = setTimeout(open, delay);
+        delay = Math.min(delay * 2, 5000);
       };
     };
     open();
@@ -72,12 +89,12 @@ export const httpSource: DataSource = {
   },
 };
 
-export function fetchFpgaVcd(): Promise<VcdData> {
-  return req<VcdData>('/api/fpga/vcd');
+export function fetchFpgaVcd(signal?: AbortSignal): Promise<VcdData> {
+  return req<VcdData>('/api/fpga/vcd', undefined, 8000, signal);
 }
 
-export function fetchFpgaUtilization(): Promise<FpgaUtilization> {
-  return req<FpgaUtilization>('/api/fpga/utilization');
+export function fetchFpgaUtilization(signal?: AbortSignal): Promise<FpgaUtilization> {
+  return req<FpgaUtilization>('/api/fpga/utilization', undefined, 8000, signal);
 }
 
 export function fetchFusion(step = 1): Promise<FusionSnapshot> {

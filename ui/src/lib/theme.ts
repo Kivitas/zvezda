@@ -36,6 +36,7 @@ const STOPS: [number, number, number][] = [
 export const TEMP_GRADIENT = `linear-gradient(90deg, ${STOPS.map((c) => `rgb(${c.join(',')})`).join(', ')})`;
 
 export function tempColor(c: number): string {
+  if (!Number.isFinite(c)) return '#33405a';
   const x = Math.min(1, Math.max(0, (c - TEMP_MIN) / (TEMP_MAX - TEMP_MIN))) * (STOPS.length - 1);
   const i = Math.min(STOPS.length - 2, Math.floor(x));
   const f = x - i;

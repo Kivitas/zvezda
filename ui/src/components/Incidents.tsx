@@ -38,7 +38,11 @@ function Modal({ source, id, rev, onClose }: { source: DataSource; id: string; r
   const jumpTo = useStore((s) => s.jumpTo);
   const ref = useRef<HTMLDialogElement>(null);
 
-  useEffect(() => ref.current?.showModal(), []);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    return () => { if (d?.open) d.close(); };
+  }, []);
   useEffect(() => {
     let live = true;
     source.incident(id, reveal).then(

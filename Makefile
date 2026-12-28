@@ -80,8 +80,7 @@ trace:
 	$(PYTHON) tools/traceability.py
 
 check-trace:
-	$(PYTHON) tools/traceability.py
-	git diff --exit-code docs/traceability.md
+	$(PYTHON) tools/traceability.py --check
 
 check-gen:
 	$(PYTHON) tools/gen_fw_config.py --check

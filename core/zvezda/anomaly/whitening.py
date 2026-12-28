@@ -85,6 +85,8 @@ class Whitener:
             raise ValueError("warmup must be >= 10 samples")
         self.warmup = int(warmup)
         self.center = bool(center)
+        if not (0.0 <= adapt_alpha <= 1.0):
+            raise ValueError("adapt_alpha must be in [0, 1]")
         self.adapt_alpha = float(adapt_alpha)
         self.min_sigma = float(min_sigma)
         if sigma_inflation < 1.0:
@@ -116,18 +118,31 @@ class Whitener:
         a, b = xc[:-1], xc[1:]
         # pass 1: drop pairs with a level outlier (> 4 robust sd)
         ok = (np.abs(a) <= 4.0 * s) & (np.abs(b) <= 4.0 * s)
+        if not ok.any():
+            phi = 0.0
+            e = b
+            sigma = max(float(np.std(e)), min_sigma)
+            return mu, phi, sigma
         phi = Whitener._ls_phi(a[ok], b[ok])
         e = b - phi * a
         se = _robust_scale(e)
         if se <= 0.0:
             se = float(np.std(e))
         # pass 2: also drop pairs whose innovation is an outlier (> 5 robust sd), refit
+        eo = e
         if se > 0.0:
             ok &= np.abs(e - np.median(e)) <= 5.0 * se
+            if not ok.any():
+                phi = 0.0
+                e = b
+                sigma = max(float(np.std(e)), min_sigma)
+                return mu, phi, sigma
             phi = Whitener._ls_phi(a[ok], b[ok])
             e = b - phi * a
             eo = e[ok] if ok.sum() >= 3 else e
             se = _robust_scale(eo)
+            if se <= 0.0:
+                se = float(np.std(eo))
         if se > 0.0:
             ew = np.clip(eo - np.median(eo), -_WINSOR_C * se, _WINSOR_C * se)
             sigma = float(np.sqrt(np.mean(ew * ew))) / _WINSOR_FACTOR
@@ -143,11 +158,14 @@ class Whitener:
 
     def set_model(self, mu: float, phi: float, sigma: float, prev: float | None = None) -> None:
         """Install a model fitted elsewhere (``sigma`` is multiplied by ``sigma_inflation``)."""
-        self.mu, self.phi = float(mu), float(phi)
+        if not (math.isfinite(mu) and math.isfinite(phi) and math.isfinite(sigma)):
+            raise ValueError("mu, phi, and sigma must be finite")
+        self.mu = float(mu)
+        self.phi = min(max(float(phi), -0.99), 0.99)
         self.sigma = max(float(sigma), self.min_sigma) * self.sigma_inflation
         self.ready = True
         self._buf = []
-        self._prev = prev
+        self._prev = float(prev) if prev is not None and math.isfinite(prev) else None
 
     def track_mean(self, x: float, alpha: float) -> None:
         """Move ``mu`` towards ``x`` by ``alpha`` (slow bias tracking; the caller gates it)."""
@@ -232,6 +250,7 @@ class PeriodicBaseline:
         self.values = np.zeros(self.n_grid)
         self.level = 0.0
         self.drift_per_s = 0.0
+        self._drift = np.zeros(0)
         self.ready = False
 
     def _basis(self, t_s: np.ndarray) -> np.ndarray:
@@ -244,6 +263,9 @@ class PeriodicBaseline:
         """Fit from samples at times ``t_s`` (seconds); robust to a few glitches (one reweighting pass)."""
         t_s = np.asarray(t_s, dtype=float)
         x = np.asarray(x, dtype=float)
+        finite = np.isfinite(t_s) & np.isfinite(x)
+        t_s = t_s[finite]
+        x = x[finite]
         if t_s.size < 4 * self.harmonics + 4:
             raise ValueError("periodic baseline: too few samples for the number of harmonics")
         t_end = float(t_s.max())
@@ -252,6 +274,8 @@ class PeriodicBaseline:
         A = np.hstack([np.vander(u, nd, increasing=True), self._basis(t_s)])
         keep = np.ones(t_s.size, dtype=bool)
         for _ in range(2):
+            if not keep.any():
+                break
             coef, *_ = np.linalg.lstsq(A[keep], x[keep], rcond=None)
             r = x - A @ coef
             s = _robust_scale(r[keep]) or float(np.std(r[keep])) or 1.0
@@ -266,7 +290,9 @@ class PeriodicBaseline:
     def drift(self, dt_s: np.ndarray) -> np.ndarray:
         """In-window drift (relative to the end level) at ``dt_s = t - t_end`` (<= 0)."""
         u = np.asarray(dt_s, dtype=float) / self.period_s
-        return sum(c * u ** (k + 1) for k, c in enumerate(self._drift)) if self.drift_order else 0.0 * u
+        if self.drift_order and self._drift.size:
+            return sum(c * u ** (k + 1) for k, c in enumerate(self._drift))
+        return 0.0 * u
 
     def __call__(self, t_s: float) -> float:
         """Baseline at time ``t_s`` (0 before :meth:`fit`)."""

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { usePoll } from '../lib/hooks';
+import { usePoll, useTelemetry } from '../lib/hooks';
 import { useStore } from '../store/store';
 import type { DataSource, Model } from '../types';
 import { Panel, Tabs } from './Panel';
@@ -88,7 +88,7 @@ function Inject({ source, model, act }: { source: DataSource; model: Model; act:
   );
 }
 
-function Scenarios({ source, act }: { source: DataSource; act: Act }) {
+function Scenarios({ source, act, onSuccess }: { source: DataSource; act: Act; onSuccess: () => void }) {
   const { value, error } = usePoll(() => source.scenarios(), 15000, [source]);
   if (error && !value) return <p className="error">Scenarios unavailable: {error}</p>;
   return (
@@ -96,7 +96,7 @@ function Scenarios({ source, act }: { source: DataSource; act: Act }) {
       {value?.map((s) => (
         <li key={s.id}>
           <div><b>{s.name}</b><span className="muted">{s.description} ({s.duration_s} s)</span></div>
-          <button className="btn" onClick={() => act(`Started ${s.id}`, () => source.runScenario(s.id))}>Run</button>
+          <button className="btn" onClick={() => act(`Started ${s.id}`, () => source.runScenario(s.id).then(onSuccess))}>Run</button>
         </li>
       ))}
       {value?.length === 0 && <li className="muted">The server lists no scenarios.</li>}
@@ -106,7 +106,7 @@ function Scenarios({ source, act }: { source: DataSource; act: Act }) {
 
 function Loads({ source, model, act }: { source: DataSource; model: Model; act: Act }) {
   const [draft, setDraft] = useState<Record<string, number>>({});
-  const commanded = useStore.getState().data.commanded;
+  const commanded = useTelemetry(500).commanded;
   return (
     <ul className="loads">
       {model.load_groups.map((g) => {
@@ -119,7 +119,7 @@ function Loads({ source, model, act }: { source: DataSource; model: Model; act: 
         return (
           <li key={g.id}>
             <label htmlFor={`load-${g.id}`}>{g.id}</label>
-            <input id={`load-${g.id}`} type="range" min="0" max="5" step="0.1" value={v}
+            <input id={`load-${g.id}`} type="range" min="0" max={Math.max(10, g.nominal_w * 2)} step="0.1" value={v}
               onChange={(e) => setDraft((d) => ({ ...d, [g.id]: Number(e.target.value) }))}
               onPointerUp={commit} onKeyUp={commit} />
             <span>{v.toFixed(1)} W</span>
@@ -151,7 +151,7 @@ export function FaultLab({ source, model }: { source: DataSource; model: Model }
     >
       <div className="faultlab-tab">
         {tab === 'inject' && <Inject source={source} model={model} act={act} />}
-        {tab === 'scenarios' && <Scenarios source={source} act={act} />}
+        {tab === 'scenarios' && <Scenarios source={source} act={act} onSuccess={clear} />}
         {tab === 'loads' && <Loads source={source} model={model} act={act} />}
       </div>
       <p className={status?.ok === false ? 'error status' : 'muted status'} role="status">{status?.text}</p>
@@ -186,7 +186,7 @@ export function FaultLab({ source, model }: { source: DataSource; model: Model }
               <button className="btn" autoFocus onClick={() => setConfirm(false)}>Cancel</button>
               <button className="btn danger" onClick={() => {
                 setConfirm(false);
-                act('CFS-1 running', () => source.runScenario('cfs1'));
+                act('CFS-1 running', () => source.runScenario('cfs1').then(clear));
               }}>Run CFS-1</button>
             </div>
           </div>

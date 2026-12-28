@@ -87,6 +87,9 @@ module plausibility #(
         // the reference, once set, is always in range
         if (have_ref)
             assert (ref_v >= LO && ref_v <= HI);
+        // stuck-run value always matches the rate reference
+        if (const_n != 16'd0)
+            assert (const_v == ref_v);
         // valid is exactly "no failure bit"
         if (out_valid)
             assert (out_flags[0] == (out_flags[3:1] == 3'd0));

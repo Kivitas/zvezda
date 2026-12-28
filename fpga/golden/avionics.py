@@ -129,6 +129,7 @@ class AvionicsGolden:
         scrub_en: int = 1,
         cusum_k: int = 32,
         cusum_h: int = 305,
+        cusum_g_w: int = 32,
         probe_depth: int = 128,
         arm_switch: int = 1,
         sup_tick_div_ms: int = 1,
@@ -136,6 +137,7 @@ class AvionicsGolden:
         self.fault_inject_en = 1 if int(fault_inject_en) != 0 else 0
         self.cusum_k = int(cusum_k) & 0xFFFF
         self.cusum_h = int(cusum_h) & 0xFFFFFFFF
+        self.cusum_g_w = int(cusum_g_w)
         self.probe_depth = int(probe_depth)
         self.arm_switch = 1 if int(arm_switch) != 0 else 0
         self.sup_tick_div_ms = max(1, int(sup_tick_div_ms))
@@ -144,8 +146,12 @@ class AvionicsGolden:
         self.framer = Framer(max_payload=64)
         self.deframer = Deframer(max_payload=32)
         self.plaus = Plausibility(lo=-12800, hi=19200, max_delta=1280, stuck_n=300)
-        self.cusum_a = Cusum(k=self.cusum_k, h=self.cusum_h, reset_on_alarm=False, g_width=32)
-        self.cusum_b = Cusum(k=self.cusum_k, h=self.cusum_h, reset_on_alarm=False, g_width=32)
+        self.cusum_a = Cusum(
+            k=self.cusum_k, h=self.cusum_h, reset_on_alarm=False, g_width=self.cusum_g_w
+        )
+        self.cusum_b = Cusum(
+            k=self.cusum_k, h=self.cusum_h, reset_on_alarm=False, g_width=self.cusum_g_w
+        )
         self.dup_cmp = DupCompare(width=88)
         self.fi = FaultInjector(
             fault_inject_en=self.fault_inject_en,
@@ -441,17 +447,21 @@ class AvionicsGolden:
             if not self.inject_mode:
                 return self._emit_pending(ack=(apid, seq, TC_ACK_REJECTED, TC_REASON_MODE_FORBIDDEN))
             kind, sample_id, val_u16, sample_t_us = struct.unpack(">BBHI", payload)
-            self.inject_time_us = sample_t_us & 0xFFFFFFFF
-            do_tick = 0
-            if self.inject_time_us >= self.last_tick_t_us and (
-                self.inject_time_us - self.last_tick_t_us
-            ) >= self.inj_tick_us:
-                self.last_tick_t_us = self.inject_time_us
-                do_tick = 1
+            t_us = sample_t_us & 0xFFFFFFFF
+
+            def _advance_time() -> int:
+                self.inject_time_us = t_us
+                if t_us >= self.last_tick_t_us and (
+                    t_us - self.last_tick_t_us
+                ) >= self.inj_tick_us:
+                    self.last_tick_t_us = t_us
+                    return 1
+                return 0
 
             if kind == INJECT_KIND_THERMAL:
                 if sample_id >= 10:
                     return self._emit_pending(ack=(apid, seq, TC_ACK_REJECTED, TC_REASON_BAD_NODE))
+                do_tick = _advance_time()
                 val_s16 = _to_s16(val_u16)
                 plaus_flags = self.plaus.update(val_s16)
                 sup_out = self.sup.step(
@@ -473,6 +483,7 @@ class AvionicsGolden:
             if kind == INJECT_KIND_POWER:
                 if sample_id >= 4:
                     return self._emit_pending(ack=(apid, seq, TC_ACK_REJECTED, TC_REASON_BAD_GROUP))
+                do_tick = _advance_time()
                 pre_out = self.sup.outputs(arm_switch=arm)
                 pw_cmd_sel = (pre_out.group_power_mw >> (16 * sample_id)) & 0xFFFF
                 pw_over = 1 if (val_u16 > pw_cmd_sel + PWR_MARGIN_MW) else 0
@@ -502,6 +513,7 @@ class AvionicsGolden:
                 )
 
             if kind == INJECT_KIND_RESIDUAL:
+                do_tick = _advance_time()
                 val_s16 = _to_s16(val_u16)
                 val_b_s16 = _to_s16(val_u16 ^ self.dup_b_mask)
                 self.dup_b_mask = 0

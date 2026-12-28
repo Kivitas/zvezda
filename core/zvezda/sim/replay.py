@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,7 +24,9 @@ from typing import Any
 
 from zvezda.messages import Envelope
 from zvezda.pipeline import GroundSegment, is_ground_output
-from zvezda.record import Replayer
+from zvezda.record import Replayer, schema_hash
+
+log = logging.getLogger(__name__)
 
 
 def _canon(env: Envelope) -> dict[str, Any]:
@@ -44,14 +47,19 @@ class ReplayResult:
     reports: dict[str, dict[str, Any]] = field(default_factory=dict)
     recorded_events: list[dict[str, Any]] = field(default_factory=list)
     replayed_events: list[dict[str, Any]] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
 
 
 def ground_from_header(header: dict[str, Any]) -> GroundSegment:
-    """A fresh GroundSegment configured as in the recorded run."""
+    """A fresh GroundSegment (or HilGround for ``hw``/``virtual``) configured from the header."""
     preset = header.get("anomaly_preset") or ""
     preset_d = json.loads(preset) if isinstance(preset, str) and preset else (preset or None)
     meta = {"config_hash": header.get("config_hash", ""), "git_sha": header.get("git_sha", ""),
             "recording": header.get("recording", "")}
+    if header.get("source") in ("hw", "virtual"):
+        from zvezda.hw.ground import HilGround
+
+        return HilGround(anomaly_preset=preset_d or None, meta=meta)
     return GroundSegment(anomaly_preset=preset_d or None, meta=meta)
 
 
@@ -62,8 +70,15 @@ def replay_check(path: str | Path, recorded_reports: dict[str, dict[str, Any]] |
     are also compared when given.
     """
     rp = Replayer(path)
+    warnings: list[str] = []
     try:
         header = rp.header()
+        rec_schema = header.get("schema_hash", "")
+        cur_schema = schema_hash()
+        if rec_schema and rec_schema != cur_schema:
+            msg = f"schema_hash mismatch: recording {rec_schema} != current {cur_schema}"
+            log.warning(msg)
+            warnings.append(msg)
         ground = ground_from_header(header)
         recorded: list[dict[str, Any]] = []
         replayed: list[dict[str, Any]] = []
@@ -107,7 +122,7 @@ def replay_check(path: str | Path, recorded_reports: dict[str, dict[str, Any]] |
     ev2 = [d for d in replayed if d["type"] in ("event", "incident")]
     return ReplayResult(identical=first is None, n_inputs=n_in, n_recorded=len(recorded), n_replayed=len(replayed),
                         first_mismatch=first, detail=detail, reports=reports, recorded_events=ev,
-                        replayed_events=ev2)
+                        replayed_events=ev2, warnings=warnings)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -120,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
     if a.report_dir is not None and a.report_dir.is_dir():
         rec_reports = {p.stem: json.loads(p.read_text()) for p in sorted(a.report_dir.glob("INC-*.json"))}
     res = replay_check(a.recording, rec_reports)
+    for w in res.warnings:
+        print(f"WARNING: {w}", file=sys.stderr)
     print(f"inputs {res.n_inputs}, recorded ground outputs {res.n_recorded}, replayed {res.n_replayed}, "
           f"events {len(res.recorded_events)}, reports {len(res.reports)}")
     if res.identical:

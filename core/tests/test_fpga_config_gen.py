@@ -259,8 +259,8 @@ def test_sup_cfg_matches_supervisor_and_lab_rig() -> None:
     ):
         assert hashlib.sha256(p.read_bytes()).hexdigest() in text
 
-    # Phase 5 reconciliation note for battery critical_c < red limit_c.
-    assert "Phase 5 reconciliation" in text
+    # No stale Phase 5 reconciliation warning once battery critical_c is reconciled.
+    assert "Phase 5 reconciliation" not in text
     assert "battery" in text
 
     node_ids = list(sup.limits.limit_c.keys())
@@ -274,14 +274,16 @@ def test_sup_cfg_matches_supervisor_and_lab_rig() -> None:
         assert _parse_vh_int(raw[f"ZV_NODE_IDX_{nid}"]) == i
         red = sup.limits.limit_c[node]
         yellow = red - th["yellow_margin_c"]
-        crit = th["critical_c"].get(node, red + th["critical_margin_c"])
+        crit = sup.limits.critical_c.get(
+            node, th["critical_c"].get(node, red + th["critical_margin_c"])
+        )
         assert _parse_vh_int(raw[f"ZV_NODE_{nid}_RED_Q7"]) == round(red * 128)
         assert _parse_vh_int(raw[f"ZV_NODE_{nid}_YELLOW_Q7"]) == round(yellow * 128)
         assert _parse_vh_int(raw[f"ZV_NODE_{nid}_CRIT_Q7"]) == round(crit * 128)
 
-    # Battery critical override preserved faithfully (55 C < 60 C red).
+    # Lab rig battery inherits 60 C red + 15 C margin = 75 C critical (9600 Q7).
     assert _parse_vh_int(raw["ZV_NODE_BATTERY_RED_Q7"]) == 7680
-    assert _parse_vh_int(raw["ZV_NODE_BATTERY_CRIT_Q7"]) == 7040
+    assert _parse_vh_int(raw["ZV_NODE_BATTERY_CRIT_Q7"]) == 9600
 
     # Masks.
     safe_nodes = set(sup.rules["isolation"]["safe_nodes"])

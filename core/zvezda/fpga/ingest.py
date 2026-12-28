@@ -26,13 +26,18 @@ class FpgaStreamIngest:
         max_data_len: int = 1024,
         filter_apids: bool = True,
         queue_max: int = 100_000,
+        max_probe_samples: int = 4096,
+        max_probe_chunks: int = 256,
         on_envelope: Callable[[Envelope], None] | None = None,
         on_probe: Callable[[ProbeChunk], None] | None = None,
     ) -> None:
         self.decoder = FpgaStreamDecoder(max_data_len=max_data_len, filter_apids=filter_apids)
         self._queue: deque[Envelope] = deque(maxlen=queue_max)
+        self._max_probe_samples = max(0, int(max_probe_samples))
         self._probe_buf: dict[int, int] = {}
-        self._probe_chunks: list[ProbeChunk] = []
+        self._probe_chunks: deque[ProbeChunk] = deque(maxlen=max(1, int(max_probe_chunks)))
+        self.dropped_queue: int = 0
+        self.dropped_probe_samples: int = 0
         self._on_envelope = on_envelope
         self._on_probe = on_probe
 
@@ -62,10 +67,16 @@ class FpgaStreamIngest:
             if isinstance(item, ProbeChunk):
                 self._probe_chunks.append(item)
                 for offset, sample in enumerate(item.samples):
-                    self._probe_buf[item.index + offset] = sample
+                    idx = item.index + offset
+                    if 0 <= idx < self._max_probe_samples:
+                        self._probe_buf[idx] = sample
+                    else:
+                        self.dropped_probe_samples += 1
                 if self._on_probe is not None:
                     self._on_probe(item)
             else:
+                if self._queue.maxlen is not None and len(self._queue) >= self._queue.maxlen:
+                    self.dropped_queue += 1
                 self._queue.append(item)
                 envs.append(item)
                 if self._on_envelope is not None:
@@ -116,9 +127,9 @@ class FpgaStreamIngest:
 
     def probe_samples(self) -> list[int]:
         """Return accumulated ``logic_probe`` samples ordered from index 0 to max index."""
-        if not self._probe_buf:
+        if not self._probe_buf or self._max_probe_samples <= 0:
             return []
-        max_idx = max(self._probe_buf)
+        max_idx = min(max(self._probe_buf), self._max_probe_samples - 1)
         return [self._probe_buf.get(i, 0) for i in range(max_idx + 1)]
 
     def probe_vcd(
@@ -140,6 +151,7 @@ class FpgaStreamIngest:
         """Discard accumulated ``0x270 PROBE`` chunks and sample buffer."""
         self._probe_buf.clear()
         self._probe_chunks.clear()
+        self.dropped_probe_samples = 0
 
     def stats(self) -> dict[str, int]:
         """Return framing, decoding, queue, and probe buffer counters."""
@@ -149,12 +161,15 @@ class FpgaStreamIngest:
             "dropped_bytes": self.decoder.dropped_bytes,
             "decode_errors": self.decoder.decode_errors,
             "queued_envelopes": len(self._queue),
+            "dropped_queue": self.dropped_queue,
             "probe_chunks": len(self._probe_chunks),
             "probe_samples": len(self._probe_buf),
+            "dropped_probe_samples": self.dropped_probe_samples,
         }
 
     def reset(self) -> None:
         """Reset decoder state, envelope queue, and probe sample buffer."""
         self.decoder.reset()
         self._queue.clear()
+        self.dropped_queue = 0
         self.clear_probe()

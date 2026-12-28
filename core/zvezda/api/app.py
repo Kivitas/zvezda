@@ -4,7 +4,7 @@ On startup the runner auto-starts the ``nominal`` scenario (open-ended) so the U
 at once. Environment variables:
 
 * ``ZVEZDA_AUTOSTART``     scenario id to start (default ``nominal``; empty = none)
-* ``ZVEZDA_SHORT_WARMUP``  ``1`` = 5 min detector warm-up (SHORT_WARMUP_PRESET) instead of 30 min
+* ``ZVEZDA_SHORT_WARMUP``  ``1`` = 5 min detector warm-up (SHORT_WARMUP_PRESET) instead of 2 h (SIM) / 30 min (non-periodic HIL)
 * ``ZVEZDA_RECORD``        ``0`` = do not record runs (default: ``recordings/tmp/<run_id>.mcap``)
 * ``ZVEZDA_SPEED``         initial speed (default 1)
 * ``ZVEZDA_SOURCE``        ``sim`` (default) | ``virtual`` | ``hw`` -- hardware-in-the-loop, see docs/hil.md
@@ -42,24 +42,24 @@ from zvezda.twin import PowerModel, ThermalNetwork
 
 class RunBody(BaseModel):
     seed: int | None = None
-    speed: float | None = None
+    speed: float | None = Field(default=None, allow_inf_nan=False, gt=0, le=1e6)
 
 
 class ControlBody(BaseModel):
     action: str
-    speed: float | None = None
+    speed: float | None = Field(default=None, allow_inf_nan=False, gt=0, le=1e6)
 
 
 class LoadBody(BaseModel):
     group: str
-    power_w: float
+    power_w: float = Field(allow_inf_nan=False, ge=0, le=100)
 
 
 class FaultBody(BaseModel):
     fault: str
     target: str = ""
-    magnitude: float = 0.0
-    duration_s: float | None = None
+    magnitude: float = Field(default=0.0, allow_inf_nan=False)
+    duration_s: float | None = Field(default=None, allow_inf_nan=False, ge=0, le=86400)
 
 
 class TcBody(BaseModel):
@@ -256,8 +256,17 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
             target = (candidate if candidate.is_absolute() else (REPO_ROOT / candidate)).resolve()
             if not any(target.is_relative_to(root) for root in allowed_roots):
                 raise HTTPException(400, "VCD path must stay within recordings/ or fpga/")
+        if target.suffix != ".vcd":
+            raise HTTPException(400, "VCD path must have a .vcd extension")
         if not target.is_file():
             return empty
+        max_vcd_bytes = 16 * 1024 * 1024
+        try:
+            size = target.stat().st_size
+        except OSError as exc:
+            raise HTTPException(400, f"failed to stat VCD: {exc}") from exc
+        if size > max_vcd_bytes:
+            raise HTTPException(413, f"VCD file exceeds {max_vcd_bytes} byte limit")
         try:
             parsed = parse_vcd(target)
         except (ValueError, OSError) as exc:

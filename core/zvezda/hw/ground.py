@@ -243,6 +243,8 @@ class GroundTcService(TcService):
     def _interlock(self, cmd: Telecommand) -> str:
         if not self.mirror.link_ok:
             return "no link to the node"
+        if cmd.name != "MODE_RECOVER" and self.mirror.mode is Mode.SURVIVAL:
+            return "only MODE_RECOVER is accepted in SURVIVAL"
         if cmd.name.startswith("FAULT_"):
             if not self.emulated:
                 return "real hardware has no software fault injection"

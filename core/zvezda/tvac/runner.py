@@ -146,6 +146,7 @@ def run_api(profile: TvacProfile, link: ApiLink, *, poll_s: float = 1.0,
     res = TvacResult(state="WAIT")
     t0 = clock()
     limit = profile.start_delay_s + profile.duration_s + 5.0 if max_s is None else max_s
+    zero_confirmed = False
     try:
         while ctl.state not in ("ABORTED", "DONE"):
             t = clock() - t0
@@ -156,15 +157,24 @@ def run_api(profile: TvacProfile, link: ApiLink, *, poll_s: float = 1.0,
             except OSError:
                 st = NodeStatus(mode="UNKNOWN", arm_switch=False, link_ok=False, hk_age_s=math.inf)
             for tc in ctl.update(t, st):
+                pw = float(tc.args["power_w"])
                 try:
-                    stages = link.set_load(tc.args["group"], tc.args["power_w"])
+                    stages = link.set_load(tc.args["group"], pw)
+                    if pw == 0.0:
+                        zero_confirmed = (
+                            any(s in ("STARTED", "COMPLETED") for s in stages)
+                            and not any(s in ("REJECTED", "FAILED") for s in stages)
+                        )
+                    else:
+                        zero_confirmed = False
                 except OSError as exc:
                     stages = [f"ERROR {exc}"]
+                    zero_confirmed = False
                 res.commands.append({"t_s": round(t, 1), "power_w": tc.args["power_w"], "stages": stages,
                                      "state": ctl.state})
             sleep(poll_s)
     finally:
-        if ctl.last_w > 0.0 or ctl.state not in ("ABORTED", "DONE"):
+        if not zero_confirmed:
             try:
                 link.set_load(profile.group, 0.0)
             except OSError:

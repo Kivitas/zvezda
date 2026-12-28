@@ -138,6 +138,14 @@ Icarus, and Verilator. Live asynchronous inputs are not expected to be bit-exact
 - **Replay multi-tick jumps:** In replay-injection mode, `INJECT_SAMPLE` advances `last_tick_t_us`
   and pulses `sup_tick_ms_inj` at most **once** per packet when `t_us - last_tick_t_us >= SUP_TICK_DIV_MS × 1000 µs`
   (jumps spanning multiple ticks are not expanded into multiple pulses).
+- **32-bit replay `t_us` wrap limit:** `TC 0x283 INJECT_SAMPLE` carries a 32-bit unsigned `t_us`
+  (1 µs LSB), which wraps after 2^32 µs (**~71.6 min**). Because tick advancement compares unsigned
+  `t_us >= last_tick_t_us`, a continuous replay session must stay within `[0, 2^32 - 1] µs` (or
+  re-issue `SET_INJECT_MODE(1)` to clear `inject_time_us` and `last_tick_t_us`).
+- **Single-channel `plausibility` scope:** `zvezda_avionics.v` instantiates one shared
+  `plausibility.v` instance across all thermal nodes in replay-injection mode, so interleaved
+  multi-node `INJECT_SAMPLE` streams share one rate/stuck reference. Multi-node banked plausibility
+  is queued for the ECP5 migration per ADR-0005.
 - **Board defaults & external passives:** `boards/icebreaker/top.v` defaults to `FAULT_INJECT_EN(0)`,
   `SUP_TICK_DIV_MS(500)`, `HB_TIMEOUT_TICKS(11)` (guaranteeing `> 5.0 s` heartbeat timeout without
   starving the shared tick divider), and `CUSUM_G_W(17)`. Hardware requires an external 10 kΩ
@@ -147,7 +155,7 @@ Icarus, and Verilator. Live asynchronous inputs are not expected to be bit-exact
 
 Per ADR-0005 (`docs/adr/0005-ice40-start-ecp5-fallback.md`), `fusion_vote.v` is **not** instantiated
 in the iCE40UP5K `zvezda_avionics.v` top because `fpga/reports/utilization.json` already reports
-**5,121 / 5,280 LCs (97.0%)** and **10.60 MHz < 12.0 MHz** (`ecp5_fallback_recommended: true`).
+**5,235 / 5,280 LCs (99.2%)** and **9.97 MHz < 12.0 MHz** (`ecp5_fallback_recommended: true`).
 Instead, `fpga/rtl/fusion_vote.v` is standalone-verified against `fpga/golden/fusion_vote.py`
 (cocotb on Icarus, `verilator --lint-only -Wall`, and `yosys synth_ice40` stat) and ready for the
 ULX3S/ECP5 migration alongside TC `0x287 LIDAR_SECTORS`.

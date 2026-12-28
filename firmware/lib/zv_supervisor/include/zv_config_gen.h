@@ -3,7 +3,7 @@
  * Regenerate: python3 tools/gen_fw_config.py --thermal config/thermal/lab_rig.yaml
  * Sources (sha256):
  *   config/thermal/lab_rig.yaml  7768e7fd5643dbb92c767107698e032d4c3784218e2a1863d35960b161eaad7e
- *   config/fdir/supervisor.yaml  f6f982b18ea7b2263b67fc65c92ec5db25f32b69f3e804c5937f574287c8995e
+ *   config/fdir/supervisor.yaml  d9e52cc4719a43755cec9ac2fd9be47cf7c374df0c173d09d3d9fe3c40efbce6
  *   config/fdir/modes.yaml  fd40bf048b2bbb86b24f962d24d1c0dd83e5c0c2154bfefce878a6f90a9c506e
  */
 #ifndef ZV_CONFIG_GEN_H
@@ -46,7 +46,7 @@
   .source_names = {"hw.probe.{node}", "aux1", "aux2", "aux3"}, \
   .red_c = {70.0, 60.0, 100.0, 85.0, 85.0, 70.0, 60.0, 70.0, 90.0, 90.0}, \
   .yellow_c = {60.0, 50.0, 90.0, 75.0, 75.0, 60.0, 50.0, 60.0, 80.0, 80.0}, \
-  .critical_c = {85.0, 55.0, 115.0, 100.0, 100.0, 85.0, 75.0, 85.0, 105.0, 105.0}, \
+  .critical_c = {85.0, 75.0, 115.0, 100.0, 100.0, 85.0, 75.0, 85.0, 105.0, 105.0}, \
   .safe_nodes_mask = 0x0002u, \
   .nominal_w = {0.8, 2.0, 0.0, 1.5}, \
   .group_heats = {0x0018u, 0x0030u, 0x0100u, 0x0040u}, \
@@ -70,7 +70,8 @@
   .accept_external_l0 = 1, \
   .external_cause_mask = 0x1cu, \
   .cmd_max_load_w = 10.0, \
-  .cmd_hazard_factor = 1.5 \
+  .cmd_hazard_factor = 1.5, \
+  .fixed_mask = 0x02u \
 }
 
 #endif /* ZV_CONFIG_GEN_H */

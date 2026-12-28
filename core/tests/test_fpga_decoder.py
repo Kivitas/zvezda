@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+
 from zvezda.api import app as app_mod
 from zvezda.ccsds.packet import TC, TM, PacketError, decode, encode
 from zvezda.fpga import (
@@ -383,7 +384,7 @@ def test_tm_hk() -> None:
     assert env.source_id == "fpga.supervisor"
     assert env.payload == Housekeeping(
         params={
-            "mode": 1.0,
+            "mode": 2.0,
             "load_mask": 15.0,
             "shed_mask": 4.0,
             "flags": float(flags),

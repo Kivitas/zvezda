@@ -10,8 +10,8 @@ Option A, local:
 ```sh
 # Python 3.12+ and Node 22
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e core ruff pytest
-cd ui && npm ci   # once ui/ is in place
+pip install -e "core[dev]"
+cd ui && npm ci
 ```
 
 Option B, dev container: open the repository in VS Code or GitHub Codespaces. The `.devcontainer/`

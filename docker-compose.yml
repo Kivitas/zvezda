@@ -22,8 +22,8 @@ services:
     volumes:
       - ./:/app
     ports:
-      - "8000:8000"
-    # The core does not reach the broker yet. When it does, it must use the host address
+      - "127.0.0.1:8000:8000"
+    # For ZVEZDA_SOURCE=virtual|hw, set ZVEZDA_MQTT_HOST to the host address
     # (host.docker.internal or the Docker bridge gateway), because mosquitto uses host networking.
 
   ui:

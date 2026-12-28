@@ -39,13 +39,21 @@ TYPE_BY_APID: dict[int, str] = {apid: name for name, apid in APID_BY_TYPE.items(
 
 # Node offsets must be multiples of this, so that no two (node, type) pairs share an APID.
 NODE_APID_STEP = 0x100
+FPGA_APID_MIN = 0x200
+FPGA_APID_MAX = 0x2FF
 
 
 def apid_for(env: Envelope, node_offset_map: Mapping[str, int] | None = None) -> int:
     """APID for an envelope: the type's APID plus the offset of ``env.source_id``, if mapped."""
     offset = (node_offset_map or {}).get(env.source_id, 0)
     apid = APID_BY_TYPE[env.type] + offset
-    if offset % NODE_APID_STEP or not 0 <= offset or apid >= packet.APID_IDLE:
+    if (
+        offset % NODE_APID_STEP
+        or not 0 <= offset
+        or offset == 0x200
+        or FPGA_APID_MIN <= apid <= FPGA_APID_MAX
+        or apid >= packet.APID_IDLE
+    ):
         raise packet.PacketError(f"invalid node APID offset for {env.source_id!r}: {offset:#x}")
     return apid
 

@@ -6,11 +6,6 @@
 // and default timing come from generated headers zv_sup_cfg.vh and zv_codes.vh.
 //
 // Key safety notes:
-//   - Phase 5 YAML reconciliation note: in lab_rig.yaml / zv_sup_cfg.vh,
-//     battery critical_c (55 C = 7040 Q7) <= red limit_c (60 C = 7680 Q7).
-//     This module evaluates crit and red faithfully (temp >= crit trips
-//     critical/SURVIVAL; temp >= red trips red/SAFE), and MODE_RECOVER
-//     requires both red and critical breaches/hysteresis bands to be clear.
 //   - FPGA safety tightening (CONTRACTS.md F2): turning heater_1 on (any
 //     increase from 0 mW, or any increase when heater_latch is set) requires
 //     NOMINAL mode and load_auth == 1, and heater_gate is ANDed with the
@@ -148,9 +143,13 @@ module supervisor #(
     localparam integer PW_CNT_W = zv_clog2(PW_RELOAD_I + 1);
     localparam integer HB_CNT_W = zv_clog2(HB_RELOAD_I + 1);
 
+    localparam integer ONE_I = 1;
     localparam [TH_CNT_W-1:0] TH_RELOAD = TH_RELOAD_I[TH_CNT_W-1:0];
     localparam [PW_CNT_W-1:0] PW_RELOAD = PW_RELOAD_I[PW_CNT_W-1:0];
     localparam [HB_CNT_W-1:0] HB_RELOAD = HB_RELOAD_I[HB_CNT_W-1:0];
+    localparam [TH_CNT_W-1:0] TH_ONE    = ONE_I[TH_CNT_W-1:0];
+    localparam [PW_CNT_W-1:0] PW_ONE    = ONE_I[PW_CNT_W-1:0];
+    localparam [HB_CNT_W-1:0] HB_ONE    = ONE_I[HB_CNT_W-1:0];
 
     localparam [1:0] G_BUS_5V   = ZV_GROUP_IDX_BUS_5V[1:0];
     localparam [1:0] G_HEATER_1 = ZV_GROUP_IDX_HEATER_1[1:0];
@@ -433,12 +432,12 @@ module supervisor #(
                     if (!red_run)
                         red_rem_q <= TH_RELOAD;
                     else if (tick_ms && (red_rem_q != {TH_CNT_W{1'b0}}))
-                        red_rem_q <= red_rem_q - {{(TH_CNT_W-1){1'b0}}, 1'b1};
+                        red_rem_q <= red_rem_q - TH_ONE;
 
                     if (!crit_run)
                         crit_rem_q <= TH_RELOAD;
                     else if (tick_ms && (crit_rem_q != {TH_CNT_W{1'b0}}))
-                        crit_rem_q <= crit_rem_q - {{(TH_CNT_W-1){1'b0}}, 1'b1};
+                        crit_rem_q <= crit_rem_q - TH_ONE;
                 end
             end
         end
@@ -500,7 +499,7 @@ module supervisor #(
                 end else if (!pw_run) begin
                     pw_rem_q <= PW_RELOAD;
                 end else if (tick_ms && (pw_rem_q != {PW_CNT_W{1'b0}})) begin
-                    pw_rem_q <= pw_rem_q - {{(PW_CNT_W-1){1'b0}}, 1'b1};
+                    pw_rem_q <= pw_rem_q - PW_ONE;
                 end
             end
         end
@@ -942,7 +941,7 @@ module supervisor #(
                     next_ld_reject     = 1'b1;
                     next_ld_rej_reason = ZV_TC_REASON_LOAD_BLIND;
                     next_ld_lim_val    = ld_cur_mw;
-                end else if (ld_is_inc && !load_auth && (load_power_mw > ZV_PWR_CMD_MAX_MW)) begin
+                end else if (ld_is_inc && (load_power_mw > ZV_PWR_CMD_MAX_MW)) begin
                     next_ld_reject     = 1'b1;
                     next_ld_rej_reason = ZV_TC_REASON_LOAD_MAX;
                     next_ld_lim_val    = ZV_PWR_CMD_MAX_MW;
@@ -1121,7 +1120,7 @@ module supervisor #(
             end else if (next_rec_accepted) begin
                 hb_rem_q  <= HB_RELOAD;
             end else if (tick_ms && hb_active && !host_lost_v && (hb_rem_q != {HB_CNT_W{1'b0}})) begin
-                hb_rem_q  <= hb_rem_q - {{(HB_CNT_W-1){1'b0}}, 1'b1};
+                hb_rem_q  <= hb_rem_q - HB_ONE;
             end
 
             if (st_trigger)

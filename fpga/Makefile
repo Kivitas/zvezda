@@ -90,11 +90,11 @@ sim-verilator: $(BUILD_DIR)
 	./$(VERILATOR_BIN) $(REPLAY_TC_BIN) $(VERILATOR_TM)
 	PYTHONPATH=.:../core:$(TB_DIR) $(PYTHON) $(TB_DIR)/test_avionics_replay.py --compare $(VERILATOR_TM)
 
-formal:
+formal: | $(BUILD_DIR)
+	@mkdir -p $(BUILD_DIR)/sby
 	@set -e; for spec in $(FORMAL_SPECS); do \
 		echo "=== sby $$spec ==="; \
-		$(SBY) -f $(FORMAL_DIR)/$$spec.sby; \
-		rm -rf $(FORMAL_DIR)/$$spec; \
+		(cd $(FORMAL_DIR) && $(SBY) -f --prefix $(CURDIR)/$(BUILD_DIR)/sby/$$spec $$spec.sby); \
 	done
 
 # -nocarry avoids rigid vertical SB_CARRY column placement congestion in nextpnr-ice40

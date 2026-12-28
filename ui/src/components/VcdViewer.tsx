@@ -652,9 +652,24 @@ export function VcdViewer() {
     origEnd: 1,
   });
 
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadReqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
   const loadBackend = useCallback(async (preserveLocal = false) => {
+    loadAbortRef.current?.abort();
+    const ac = new AbortController();
+    loadAbortRef.current = ac;
+    const reqId = ++loadReqIdRef.current;
+
     setLoading(true);
-    const [vcdRes, utilRes] = await Promise.allSettled([fetchFpgaVcd(), fetchFpgaUtilization()]);
+    const [vcdRes, utilRes] = await Promise.allSettled([
+      fetchFpgaVcd(ac.signal),
+      fetchFpgaUtilization(ac.signal),
+    ]);
+    if (!mountedRef.current || ac.signal.aborted || reqId !== loadReqIdRef.current) {
+      return;
+    }
     if (!preserveLocal) {
       if (vcdRes.status === 'fulfilled') {
         try {
@@ -679,42 +694,22 @@ export function VcdViewer() {
     } else {
       setUtil({ available: false });
     }
+    if (loadAbortRef.current === ac) {
+      loadAbortRef.current = null;
+    }
     setLoading(false);
   }, []);
 
   useEffect(() => {
-    let live = true;
-    void (async () => {
-      const [vcdRes, utilRes] = await Promise.allSettled([fetchFpgaVcd(), fetchFpgaUtilization()]);
-      if (!live) return;
-      if (vcdRes.status === 'fulfilled') {
-        try {
-          const norm = normalizeVcdData(vcdRes.value);
-          setVcd(norm);
-          if (norm.available) setView([norm.tMin, norm.tMax]);
-        } catch (err) {
-          setVcd({
-            available: false,
-            tMin: 0,
-            tMax: 0,
-            signals: [],
-            message: err instanceof Error ? err.message : 'Invalid VCD payload',
-          });
-        }
-      } else {
-        setVcd({ available: false, tMin: 0, tMax: 0, signals: [] });
-      }
-      if (utilRes.status === 'fulfilled') {
-        setUtil(utilRes.value);
-      } else {
-        setUtil({ available: false });
-      }
-      setLoading(false);
-    })();
+    mountedRef.current = true;
+    void loadBackend(false);
     return () => {
-      live = false;
+      mountedRef.current = false;
+      loadReqIdRef.current += 1;
+      loadAbortRef.current?.abort();
+      loadAbortRef.current = null;
     };
-  }, []);
+  }, [loadBackend]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -914,7 +909,7 @@ export function VcdViewer() {
   }, [tMin, tMax]);
 
   const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!vcd?.available) return;
+    if (e.button !== 0 || !vcd?.available) return;
     dragRef.current = { active: true, startX: e.clientX, origStart: viewStart, origEnd: viewEnd };
     setDragging(true);
   };
@@ -933,7 +928,7 @@ export function VcdViewer() {
   const anyOverThreshold =
     util?.available === true &&
     (util.ecp5_fallback === true ||
-      ('timing_met' in util && util.timing_met === false) ||
+      util.timing_met === false ||
       ICE40_BUDGET.some((b) => {
         const item = getResourceItem(util, b.key);
         if (!item) return false;
@@ -1047,11 +1042,12 @@ export function VcdViewer() {
             >
               Reset Zoom
             </button>
-            <div className="tabs" role="group" aria-label="Bus radix" style={{ marginLeft: 4 }}>
+            <div className="tabs" role="tablist" aria-label="Bus radix" style={{ marginLeft: 4 }}>
               {(['hex', 'bin', 'dec'] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
+                  role="tab"
                   aria-selected={radix === r}
                   style={{ fontSize: 11, padding: '1px 6px' }}
                   onClick={() => setRadix(r)}

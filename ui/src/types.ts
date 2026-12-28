@@ -172,6 +172,8 @@ export interface FpgaUtilization {
   threshold_pct?: number;
   fmax_mhz?: number | null;
   target_mhz?: number;
+  timing_met?: boolean | null;
+  tmr_preserved_ffs?: number | null;
   ecp5_fallback?: boolean;
   message?: string;
   resources?: {

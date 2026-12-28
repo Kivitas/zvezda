@@ -31,7 +31,7 @@ from scipy.optimize import least_squares
 from zvezda.twin import PowerModel, ThermalNetwork
 
 from .data import RunData, file_sha256
-from .metrics import simulate_network, summarize, tracking_metrics
+from .metrics import simulate_network, steady_mask, summarize, tracking_metrics
 from .model import LabModel
 from .overlay import apply_overrides, write_overlay
 
@@ -227,16 +227,19 @@ def calibrate(base: str | Path | Mapping[str, Any], fit_runs: Sequence[RunData],
     rho = float(np.clip(np.mean(rhos), 0.0, 0.999)) if rhos else 0.0
     f_ac = (1.0 + rho) / (1.0 - rho)
     # rows of J are scaled by 1/sigma_y; the data rows' variance is s2 (not 1): scale those rows only
+    s2_eff = max(s2, 1e-12)
     Jd, Jp = J[:n_data], J[n_data:]
-    info = (Jd.T @ Jd) / (s2 * f_ac) + Jp.T @ Jp
+    info = (Jd.T @ Jd) / (s2_eff * f_ac) + Jp.T @ Jp
     cov = np.linalg.pinv(info)
-    cov_naive = np.linalg.pinv((Jd.T @ Jd) / s2 + Jp.T @ Jp)
+    cov_naive = np.linalg.pinv((Jd.T @ Jd) / s2_eff + Jp.T @ Jp)
     sigma = np.sqrt(np.maximum(np.diag(cov), 0.0))
     sigma_naive = np.sqrt(np.maximum(np.diag(cov_naive), 0.0))
     d = np.where(sigma > 0, sigma, 1.0)
     corr = cov / np.outer(d, d)
 
     warns: list[str] = []
+    if not sol.success:
+        warns.append(f"optimiser did not converge: {sol.message}")
     for j, p in enumerate(model.params):
         ratio = sigma[j] / p.prior_sigma if p.prior_sigma > 0 else 0.0
         if ratio > POSTERIOR_PRIOR_RATIO_WARN:
@@ -323,9 +326,13 @@ def evaluate(base_cfg: Mapping[str, Any], calibrated_cfg: Mapping[str, Any], run
         net = ThermalNetwork.from_dict(cfg)
         power = PowerModel.from_dict(cfg)
         b = np.array([float((bias or {}).get(nid, 0.0)) for nid in net.node_ids])
-        meas = np.concatenate([r.meas_c - b for r in runs])
-        pred = np.concatenate([simulate_network(net, power, r, T0_c=r.initial_temps_c() - b) for r in runs])
-        per = tracking_metrics(meas, pred, net.node_ids, runs[0].dt_s, skip_s=skip_s)
+        meas_parts = [r.meas_c - b for r in runs]
+        pred_parts = [simulate_network(net, power, r, T0_c=r.initial_temps_c() - b) for r in runs]
+        steady_parts = [steady_mask(m_r, r.dt_s) for m_r, r in zip(meas_parts, runs)]
+        meas = np.concatenate(meas_parts)
+        pred = np.concatenate(pred_parts)
+        steady = np.concatenate(steady_parts)
+        per = tracking_metrics(meas, pred, net.node_ids, runs[0].dt_s, skip_s=skip_s, steady=steady)
         out[label] = {"per_node": per, "summary": summarize(per)}
     return out
 

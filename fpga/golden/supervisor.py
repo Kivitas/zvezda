@@ -102,7 +102,6 @@ BLIND_OTHER_MASK: int = 0x3FF & ~(
 )
 
 # Signed Q7 (1/128 degC) limits per node.
-# Note (Phase 5): battery crit (55 C = 7040) <= red (60 C = 7680) in YAML.
 NODE_RED_Q7: tuple[int, ...] = (
     8960, 7680, 12800, 10880, 10880, 8960, 7680, 8960, 11520, 11520
 )
@@ -110,7 +109,7 @@ NODE_YELLOW_Q7: tuple[int, ...] = (
     7680, 6400, 11520, 9600, 9600, 7680, 6400, 7680, 10240, 10240
 )
 NODE_CRIT_Q7: tuple[int, ...] = (
-    10880, 7040, 14720, 12800, 12800, 10880, 9600, 10880, 13440, 13440
+    10880, 9600, 14720, 12800, 12800, 10880, 9600, 10880, 13440, 13440
 )
 THERM_HYST_Q7: int = 256
 
@@ -844,7 +843,7 @@ class SupervisorGolden:
                     ld_reject, ld_rej_reason, ld_lim_val = True, TC_REASON_LOAD_HOT, ld_cur
                 elif ld_is_inc and ld_blind:
                     ld_reject, ld_rej_reason, ld_lim_val = True, TC_REASON_LOAD_BLIND, ld_cur
-                elif ld_is_inc and (not load_auth) and load_power_u > PWR_CMD_MAX_MW:
+                elif ld_is_inc and load_power_u > PWR_CMD_MAX_MW:
                     ld_reject, ld_rej_reason, ld_lim_val = True, TC_REASON_LOAD_MAX, PWR_CMD_MAX_MW
                 elif ld_is_inc and (not load_auth) and ((HEATER_GROUP_MASK >> load_group_u) & 1):
                     ld_reject, ld_rej_reason, ld_lim_val = (

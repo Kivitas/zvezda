@@ -50,7 +50,7 @@ class NaiveBayesRanker:
         """Posterior P(class | features) for one feature vector."""
         ll = self.lib.log_likelihoods(fv)
         temp = max(self.lib.model.temperature, 1e-6)
-        logpost = {k: math.log(self.priors[k]) + ll[k] / temp for k in ll}
+        logpost = {k: math.log(max(self.priors[k], 1e-300)) + ll[k] / temp for k in ll}
         m = max(logpost.values())
         z = sum(math.exp(v - m) for v in logpost.values())
         post = {k: math.exp(v - m) / z for k, v in logpost.items()}
@@ -98,7 +98,11 @@ def combine(rankings: Sequence[Ranking], weights: Sequence[float] | None = None)
         return {}
     w = list(weights) if weights is not None else [1.0] * len(rankings)
     tot = sum(w)
+    if tot <= 0.0:
+        raise ValueError("weights must sum to > 0")
     keys = list(rankings[0].posterior)
     out = {k: sum(wi * r.posterior[k] for wi, r in zip(w, rankings)) / tot for k in keys}
     s = sum(out.values())
+    if s <= 0.0:
+        return {k: 1.0 / len(keys) for k in keys} if keys else {}
     return {k: v / s for k, v in out.items()}

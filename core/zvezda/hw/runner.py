@@ -36,6 +36,13 @@ from .ground import LAB_YAML, GroundTcService, HilGround, SupervisorMirror
 from .ingest import MqttIngest
 
 SOURCES = ("virtual", "hw")
+HIL_CONFIG_FILES = (
+    LAB_YAML,
+    REPO_ROOT / "config" / "fdir" / "supervisor.yaml",
+    REPO_ROOT / "config" / "fdir" / "modes.yaml",
+    REPO_ROOT / "config" / "fdir" / "tc.yaml",
+    REPO_ROOT / "config" / "autopsy" / "signatures.yaml",
+)
 
 
 @dataclass
@@ -69,7 +76,8 @@ class HilPipeline:
                  record_path: Path | None, run_id: str, source: str) -> None:
         self.clock = clock
         self.run_id = run_id
-        meta = {"config_hash": config_hash([LAB_YAML]), "git_sha": git_sha(),
+        self.config_hash = config_hash([p for p in HIL_CONFIG_FILES if Path(p).is_file()])
+        meta = {"config_hash": self.config_hash, "git_sha": git_sha(),
                 "recording": record_path.name if record_path else ""}
         self.ground = HilGround(anomaly_preset=anomaly_preset, meta=meta)
         self.mirror = SupervisorMirror(send)

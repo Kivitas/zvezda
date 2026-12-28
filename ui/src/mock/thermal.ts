@@ -30,7 +30,7 @@ export function step(
   q.regulator += 0.15 * ((loads.bus_5v ?? 0) + (loads.bus_3v3 ?? 0) + (loads.payload ?? 0));
   q.battery += 0.04;
   for (const [a, b, g] of G_LINKS) {
-    const f = g * (gScale[a] ?? 1) * (temps[b] - temps[a]);
+    const f = g * Math.min(gScale[a] ?? 1, gScale[b] ?? 1) * (temps[b] - temps[a]);
     q[a] += f;
     q[b] -= f;
   }

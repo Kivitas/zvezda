@@ -162,6 +162,7 @@ typedef struct {
   bool hb_require_from_boot, self_test_auto, accept_external_l0;
   uint8_t external_cause_mask;              /* bit (1 << zv_cause_t) accepted from ground */
   zv_real_t cmd_max_load_w, cmd_hazard_factor;
+  uint8_t fixed_mask;                       /* switchable: false (non-switchable groups) */
 } zv_config_t;
 
 extern const zv_config_t zv_config_default;

@@ -104,8 +104,8 @@ def test_apid_for_node_offsets():
     env = replace(SAMPLES[0], source_id="n1")
     base = APID_BY_TYPE[env.type]
     assert apid_for(env) == apid_for(env, {"n2": 0x100}) == base
-    assert apid_for(env, {"n1": 0x200}) == base + 0x200
-    for bad in (1, -0x100, 0x800):
+    assert apid_for(env, {"n1": 0x300}) == base + 0x300
+    for bad in (1, -0x100, 0x200, 0x800):
         with pytest.raises(packet.PacketError):
             apid_for(env, {"n1": bad})
 

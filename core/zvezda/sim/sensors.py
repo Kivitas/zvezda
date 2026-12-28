@@ -83,6 +83,8 @@ class UltrasonicArraySim:
         self.scene = scene
         self.mounts = mounts or default_sonar_mounts()
         self._rng = _make_rng(seed)
+        if slot_period_us <= 0:
+            raise ValueError(f"slot_period_us must be > 0, got {slot_period_us!r}")
         self.slot_period_us = int(slot_period_us)
         self.range_noise_m = float(range_noise_m)
         self.ghost_prob = float(ghost_prob)
@@ -268,6 +270,8 @@ class Lidar2DSim:
         self._rng = _make_rng(seed)
         self.scan_hz = float(scan_hz)
         self.period_us = round(1_000_000.0 / self.scan_hz)
+        if num_beams <= 0:
+            raise ValueError(f"num_beams must be > 0, got {num_beams!r}")
         self.num_beams = int(num_beams)
         self.min_range_m = float(min_range_m)
         self.max_range_m = float(max_range_m)
@@ -416,6 +420,8 @@ class RadarLD2450Sim:
     ) -> None:
         self.scene = scene
         self._rng = _make_rng(seed)
+        if not math.isfinite(update_hz) or update_hz <= 0.0:
+            raise ValueError(f"update_hz must be finite and > 0, got {update_hz!r}")
         self.update_hz = float(update_hz)
         self.period_us = round(1_000_000.0 / self.update_hz)
         self.fov_rad = math.radians(fov_deg)
@@ -522,8 +528,8 @@ class ThermalCameraMLX90640Sim:
         """Compute apparent IR temperature (degC) under emissivity mismatch."""
         eps = max(0.01, min(1.0, emissivity))
         eps_a = max(0.05, min(1.0, assumed_emissivity))
-        t_obj_k4 = (true_temp_c + 273.15) ** 4
-        t_amb_k4 = (ambient_temp_c + 273.15) ** 4
+        t_obj_k4 = max(0.0, true_temp_c + 273.15) ** 4
+        t_amb_k4 = max(0.0, ambient_temp_c + 273.15) ** 4
         rad = (eps * t_obj_k4 + (eps_a - eps) * t_amb_k4) / eps_a
         rad = max(1.0, rad)
         return rad**0.25 - 273.15

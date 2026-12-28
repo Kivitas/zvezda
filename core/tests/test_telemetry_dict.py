@@ -145,7 +145,7 @@ def test_telemetry_dict_contains_key_sections_apids_units_and_limits() -> None:
     assert "| `bus_3v3` | `power.bus_3v3` | W (ground) / mW (FPGA) | 0.8 | yes | yes | yes | no |" in text
     assert "| `heater_1` | `power.heater_1` | W (ground) / mW (FPGA) | 0.0 | no | yes | no | yes |" in text
 
-    # Protocol / APID interop warnings, command limits, and lab_rig battery warning
+    # Protocol / APID interop warnings and command limits
     for token in (
         "Mode enum `+1` offset",
         "`0..4`",
@@ -154,11 +154,14 @@ def test_telemetry_dict_contains_key_sections_apids_units_and_limits() -> None:
         "`0x010 (thermal) + 0x200 = 0x210 == FPGA THERMAL`",
         "`commands.max_load_w = 10.0 W`",
         "`commands.hazard_load_factor = 1.5`",
-        "Critical Limit `55.0 °C` < Red Limit `60.0 °C`",
-        "supervisor.yaml:18",
-        "Phase 5",
+        (
+            "| `battery` | `thermal.battery` | Battery emulator resistor | "
+            "`power` | °C | 0.0 | 50.0 | 60.0 | 75.0 | yes |"
+        ),
     ):
         assert token in text
+    assert "flag for reconciliation" not in text
+    assert "supervisor.yaml:18" not in text
 
 
 def test_telemetry_dict_fails_loudly_on_unmapped_or_out_of_range_fpga_apid(tmp_path: Path) -> None:

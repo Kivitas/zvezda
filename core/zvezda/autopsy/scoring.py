@@ -5,6 +5,7 @@ Ground-truth labels not in the library are mapped to ``UNKNOWN``: ranking
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -54,7 +55,7 @@ def score(reports: Sequence[IncidentReport | Mapping[str, Any]], ground_truths: 
     for rep, gt in zip(reports, ground_truths):
         truth = sorted({lib.canonical(lb) for lb in ground_truth_labels(gt)})
         ranked = _ranked(rep)
-        labels = [k for k, _ in ranked]
+        labels = [lib.canonical(k) for k, _ in ranked]
         pred = labels[0] if labels else UNKNOWN
         top1 += pred in truth
         top3 += all(t in labels[:3] for t in truth)
@@ -62,7 +63,8 @@ def score(reports: Sequence[IncidentReport | Mapping[str, Any]], ground_truths: 
             confusion[t][pred] += 1
         probs = dict(ranked)
         for c in classes:
-            p = float(probs.get(c, 0.0))
+            raw_p = float(probs.get(c, 0.0))
+            p = min(1.0, max(0.0, raw_p)) if math.isfinite(raw_p) else 0.0
             hit = c in truth
             b = bins[min(int(p * n_bins), n_bins - 1)]
             b["n"] += 1

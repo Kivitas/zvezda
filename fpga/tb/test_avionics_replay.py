@@ -401,10 +401,10 @@ def test_golden_decodes_cleanly() -> None:
     # Verify HK after TMR flip reports NOMINAL, heater_gate=1, tmr_mismatch_count=1
     hks = [e.payload.params for e in envelopes if hasattr(e.payload, "params") and "rx_crc_errors" in e.payload.params]
     assert len(hks) == 3
-    assert hks[1]["mode"] == fpga_codes.MODE_NOMINAL
+    assert hks[1]["mode"] == fpga_codes.MODE_NOMINAL + fpga_codes.MODE_PROTO_OFFSET
     assert hks[1]["tmr_mismatch_count"] == 1
     assert int(hks[1]["flags"]) & fpga_codes.HK_FLAG_HEATER_GATE
-    assert hks[2]["mode"] == fpga_codes.MODE_SAFE
+    assert hks[2]["mode"] == fpga_codes.MODE_SAFE + fpga_codes.MODE_PROTO_OFFSET
     assert not (int(hks[2]["flags"]) & fpga_codes.HK_FLAG_HEATER_GATE)
     assert hks[2]["dup_mismatch_count"] >= 1
     assert hks[2]["rx_crc_errors"] == 1
@@ -485,6 +485,55 @@ def test_golden_safety_and_parity_fixes() -> None:
     assert len(evs) == 1
     assert evs[0].data["value"] == -100
     assert evs[0].data["limit"] == (((-100) & 0xFFFF) ^ 2) - 0x10000
+
+    # 5. Rejected INJECT_SAMPLE (BAD_NODE/BAD_GROUP/BAD_TARGET) must not advance replay timestamps
+    from zvezda.ccsds.packet import TC as CCSDS_TC, encode as ccsds_encode
+
+    m_rej = AvionicsGolden(sup_tick_div_ms=1, therm_persist_ticks=1)
+    m_rej.feed_bytes(encode_set_inject_mode(1, seq=0))
+    m_rej.feed_bytes(encode_heartbeat(seq=1))
+    m_rej.feed_bytes(encode_inject_sample(INJECT_KIND_THERMAL, 0, 25 * 128, 1000, seq=2))
+    assert m_rej.inject_time_us == 1000
+    assert m_rej.last_tick_t_us == 1000
+    for kind, sid, exp_reason, seq in (
+        (INJECT_KIND_THERMAL, 10, fpga_codes.TC_REASON_BAD_NODE, 3),
+        (INJECT_KIND_POWER, 4, fpga_codes.TC_REASON_BAD_GROUP, 4),
+        (9, 0, fpga_codes.TC_REASON_BAD_TARGET, 5),
+    ):
+        raw_tc = (
+            encode_inject_sample(kind, sid, 0, 99999, seq=seq)
+            if kind in (INJECT_KIND_THERMAL, INJECT_KIND_POWER, INJECT_KIND_RESIDUAL)
+            else ccsds_encode(
+                fpga_codes.APID_TC_INJECT_SAMPLE,
+                seq,
+                99999,
+                struct.pack(">BBHI", kind, sid, 0, 99999),
+                packet_type=CCSDS_TC,
+            )
+        )
+        tm_rej = m_rej.feed_bytes(raw_tc)
+        pf_rej = PacketFramer()
+        rej_pkts = pf_rej.feed(tm_rej)
+        assert len(rej_pkts) == 1 and rej_pkts[0].apid == fpga_codes.APID_TM_TC_ACK
+        assert rej_pkts[0].t_us == 1000
+        _, _, rej_status, rej_rsn = struct.unpack(">HHBB", rej_pkts[0].payload)
+        assert rej_status == fpga_codes.TC_ACK_REJECTED and rej_rsn == exp_reason
+        assert m_rej.inject_time_us == 1000
+        assert m_rej.last_tick_t_us == 1000
+
+    # 6. AvionicsGolden accepts optional cusum_g_w and saturates accumulator accordingly
+    m_gw = AvionicsGolden(cusum_g_w=17, cusum_k=0, cusum_h=305)
+    assert m_gw.cusum_a.g_max == (1 << 17) - 1
+    assert m_gw.cusum_b.g_max == (1 << 17) - 1
+    m_gw.feed_bytes(encode_set_inject_mode(1, seq=0))
+    tm_gw = b""
+    for i in range(5):
+        tm_gw = m_gw.feed_bytes(encode_inject_sample(INJECT_KIND_RESIDUAL, 0, 32767, 1000 * (i + 1), seq=i + 1))
+    pf_gw = PacketFramer()
+    cs_pkts = [p for p in pf_gw.feed(tm_gw) if p.apid == fpga_codes.APID_TM_CUSUM]
+    assert len(cs_pkts) == 1
+    _, _, _, g_pos, g_neg = struct.unpack(">BBHII", cs_pkts[0].payload)
+    assert g_pos == (1 << 17) - 1 and g_neg == 0
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -31,16 +31,29 @@ class SpacecraftLimits:
     # rig's bus_5v dummy loads). Mode caps do not apply to them and they are never shed;
     # an overcurrent on one sends the rig to SAFE, like a protected group.
     fixed_groups: frozenset[str] = frozenset()
+    critical_c: dict[str, float] = field(default_factory=dict)  # optional per-node critical limit
 
     @staticmethod
     def from_yaml(path: str | Path = DEFAULT_SPACECRAFT) -> SpacecraftLimits:
         cfg = load_yaml(path)
         groups = cfg["power"]["groups"]
+        limit_c = {n["id"]: float(n["limit_c"]) for n in cfg["nodes"] if "limit_c" in n}
+        critical_c = {
+            n["id"]: float(n["critical_c"])
+            for n in cfg["nodes"]
+            if "limit_c" in n and "critical_c" in n
+        }
+        for nid, crit in critical_c.items():
+            if not (crit > limit_c[nid]):
+                raise ValueError(
+                    f"thermal limit for {nid!r}: critical_c ({crit}) <= red_c ({limit_c[nid]})"
+                )
         return SpacecraftLimits(
-            limit_c={n["id"]: float(n["limit_c"]) for n in cfg["nodes"] if "limit_c" in n},
+            limit_c=limit_c,
             nominal_w={g: float(v["nominal_w"]) for g, v in groups.items()},
             group_nodes={g: tuple(v["nodes"]) for g, v in groups.items()},
             fixed_groups=frozenset(g for g, v in groups.items() if v.get("switchable", True) is False),
+            critical_c=critical_c,
         )
 
 

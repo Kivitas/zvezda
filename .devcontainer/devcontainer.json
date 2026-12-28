@@ -9,7 +9,7 @@
       "version": "22"
     }
   },
-  "postCreateCommand": "pip install -e core ruff pytest && if [ -f ui/package-lock.json ]; then cd ui && npm ci; fi",
+  "postCreateCommand": "pip install -e \"core[dev]\" && if [ -f ui/package-lock.json ]; then cd ui && npm ci; fi",
   "forwardPorts": [8000, 5173, 1883],
   "portsAttributes": {
     "8000": { "label": "ZVEZDA core API" },

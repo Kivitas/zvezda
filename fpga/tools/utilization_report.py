@@ -113,6 +113,9 @@ def parse_yosys_json(path: Path) -> dict[str, Any]:
                 ):
                     tmr_total += 1
 
+    cusum_a_ffs = per_mod["cusum_a"]["SB_DFF"] if "cusum_a" in per_mod else 0
+    cusum_b_ffs = per_mod["cusum_b"]["SB_DFF"] if "cusum_b" in per_mod else 0
+
     return {
         "top_module": top_name,
         "sb_lut4": counts.get("SB_LUT4", 0),
@@ -124,6 +127,8 @@ def parse_yosys_json(path: Path) -> dict[str, Any]:
         "sb_io": counts.get("SB_IO", 0),
         "tmr_preserved_ffs": tmr_total,
         "tmr_copy_ffs": {"a": tmr_ffs_a, "b": tmr_ffs_b, "c": tmr_ffs_c},
+        "cusum_a_ffs": cusum_a_ffs,
+        "cusum_b_ffs": cusum_b_ffs,
         "per_module": {k: dict(v) for k, v in sorted(per_mod.items())},
         "raw_cell_counts": dict(sorted(counts.items())),
     }
@@ -190,6 +195,13 @@ def render_markdown(summary: dict[str, Any]) -> str:
         if summary["ecp5_fallback_recommended"]
         else "NO — within ADR-0005 ~70% iCE40UP5K threshold."
     )
+    cusum_a_ffs = summary["cusum_a_ffs"]
+    cusum_b_ffs = summary["cusum_b_ffs"]
+    cusum_status = (
+        "OK — symmetric"
+        if summary["cusum_dmr_symmetric"]
+        else "WARNING — asymmetric or missing!"
+    )
     lines = [
         "# ZVEZDA FPGA Utilization & Timing Report (iCEBreaker / iCE40UP5K-SG48)",
         "",
@@ -211,6 +223,7 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- **Achieved Fmax:** {fmax_str} (**{timing_ok}**)",
         f"- **TMR preserved FFs (`supervisor.u_tmr_state`):** {summary['tmr_preserved_ffs']} / {EXPECTED_TMR_FFS} "
         f"(copies A={summary['tmr_copy_ffs']['a']}, B={summary['tmr_copy_ffs']['b']}, C={summary['tmr_copy_ffs']['c']})",
+        f"- **DMR preserved FFs (`cusum_a` / `cusum_b`):** A={cusum_a_ffs}, B={cusum_b_ffs} ({cusum_status})",
         f"- **ADR-0005 threshold:** {summary['adr0005_threshold_pct']:.1f}% ({int(lc_tot * summary['adr0005_threshold_pct'] / 100.0)} LCs)",
         f"- **ECP5 fallback recommended:** {rec}",
         "",
@@ -249,6 +262,10 @@ def main() -> int:
     dsp_used = max(yosys_info["sb_mac16"], pnr_info["icestorm_dsp"])
     spram_used = max(yosys_info["sb_spram256ka"], pnr_info["icestorm_spram"])
 
+    cusum_a_ffs = yosys_info["cusum_a_ffs"]
+    cusum_b_ffs = yosys_info["cusum_b_ffs"]
+    cusum_dmr_symmetric = cusum_a_ffs > 0 and cusum_a_ffs == cusum_b_ffs
+
     summary: dict[str, Any] = {
         "device": "iCE40UP5K-SG48",
         "board": "iCEBreaker",
@@ -272,6 +289,9 @@ def main() -> int:
         "tmr_preserved_ffs": yosys_info["tmr_preserved_ffs"],
         "tmr_expected_ffs": EXPECTED_TMR_FFS,
         "tmr_copy_ffs": yosys_info["tmr_copy_ffs"],
+        "cusum_a_ffs": cusum_a_ffs,
+        "cusum_b_ffs": cusum_b_ffs,
+        "cusum_dmr_symmetric": cusum_dmr_symmetric,
         "adr0005_threshold_pct": args.threshold_pct,
         "ecp5_fallback_recommended": lc_pct > args.threshold_pct,
         "per_module": yosys_info["per_module"],
@@ -288,8 +308,14 @@ def main() -> int:
         f"{dsp_used}/{pnr_info['icestorm_dsp_total']} DSPs, "
         f"Fmax={summary['Fmax_mhz']} MHz, "
         f"TMR FFs={summary['tmr_preserved_ffs']}/{EXPECTED_TMR_FFS}, "
+        f"CUSUM FFs=A:{cusum_a_ffs}/B:{cusum_b_ffs}, "
         f"ECP5 fallback={summary['ecp5_fallback_recommended']}"
     )
+    if not cusum_dmr_symmetric:
+        print(
+            f"WARNING: CUSUM DMR FF asymmetry or missing lanes detected "
+            f"(cusum_a_ffs={cusum_a_ffs}, cusum_b_ffs={cusum_b_ffs})"
+        )
     return 0
 
 

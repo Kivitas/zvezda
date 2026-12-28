@@ -2,12 +2,12 @@
   "device": "iCE40UP5K-SG48",
   "board": "iCEBreaker",
   "top_module": "top",
-  "ICESTORM_LC": 5121,
+  "ICESTORM_LC": 5235,
   "ICESTORM_LC_total": 5280,
-  "ICESTORM_LC_pct": 96.99,
-  "SB_LUT4": 4537,
+  "ICESTORM_LC_pct": 99.15,
+  "SB_LUT4": 4651,
   "SB_CARRY": 0,
-  "SB_DFF": 1701,
+  "SB_DFF": 1724,
   "SB_RAM40_4K": 5,
   "SB_RAM40_4K_total": 30,
   "SB_MAC16": 0,
@@ -15,7 +15,7 @@
   "SB_SPRAM256KA": 0,
   "SB_SPRAM256KA_total": 4,
   "SB_IO": 2,
-  "Fmax_mhz": 10.6,
+  "Fmax_mhz": 9.97,
   "target_mhz": 12.0,
   "timing_met": false,
   "tmr_preserved_ffs": 48,
@@ -25,95 +25,98 @@
     "b": 16,
     "c": 16
   },
+  "cusum_a_ffs": 53,
+  "cusum_b_ffs": 53,
+  "cusum_dmr_symmetric": true,
   "adr0005_threshold_pct": 70.0,
   "ecp5_fallback_recommended": true,
   "per_module": {
     "ccsds_deframer": {
-      "SB_LUT4": 321,
+      "SB_LUT4": 476,
       "SB_CARRY": 0,
       "SB_DFF": 134,
       "SB_RAM40_4K": 1,
       "SB_MAC16": 0
     },
     "ccsds_framer": {
-      "SB_LUT4": 303,
+      "SB_LUT4": 251,
       "SB_CARRY": 0,
       "SB_DFF": 126,
       "SB_RAM40_4K": 2,
       "SB_MAC16": 0
     },
     "cusum_a": {
-      "SB_LUT4": 150,
+      "SB_LUT4": 160,
       "SB_CARRY": 0,
-      "SB_DFF": 37,
+      "SB_DFF": 53,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "cusum_b": {
-      "SB_LUT4": 175,
+      "SB_LUT4": 198,
       "SB_CARRY": 0,
-      "SB_DFF": 52,
+      "SB_DFF": 53,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "dup_compare": {
-      "SB_LUT4": 25,
+      "SB_LUT4": 38,
       "SB_CARRY": 0,
       "SB_DFF": 17,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "echo_timer": {
-      "SB_LUT4": 86,
+      "SB_LUT4": 88,
       "SB_CARRY": 0,
       "SB_DFF": 71,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "i2c_master": {
-      "SB_LUT4": 76,
+      "SB_LUT4": 77,
       "SB_CARRY": 0,
       "SB_DFF": 30,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "icebreaker_top": {
-      "SB_LUT4": 61,
+      "SB_LUT4": 70,
       "SB_CARRY": 0,
-      "SB_DFF": 28,
+      "SB_DFF": 36,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "logic_probe": {
-      "SB_LUT4": 754,
+      "SB_LUT4": 769,
       "SB_CARRY": 0,
       "SB_DFF": 141,
       "SB_RAM40_4K": 2,
       "SB_MAC16": 0
     },
     "plausibility": {
-      "SB_LUT4": 134,
+      "SB_LUT4": 157,
       "SB_CARRY": 0,
       "SB_DFF": 54,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "supervisor": {
-      "SB_LUT4": 1164,
+      "SB_LUT4": 1051,
       "SB_CARRY": 0,
-      "SB_DFF": 312,
+      "SB_DFF": 310,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "supervisor.u_tmr_state": {
-      "SB_LUT4": 113,
+      "SB_LUT4": 117,
       "SB_CARRY": 0,
       "SB_DFF": 64,
       "SB_RAM40_4K": 0,
       "SB_MAC16": 0
     },
     "sync2_arm": {
-      "SB_LUT4": 1,
+      "SB_LUT4": 8,
       "SB_CARRY": 0,
       "SB_DFF": 2,
       "SB_RAM40_4K": 0,
@@ -127,7 +130,7 @@
       "SB_MAC16": 0
     },
     "timestamp_unit": {
-      "SB_LUT4": 105,
+      "SB_LUT4": 103,
       "SB_CARRY": 0,
       "SB_DFF": 53,
       "SB_RAM40_4K": 0,
@@ -148,7 +151,7 @@
       "SB_MAC16": 0
     },
     "zvezda_avionics_glue": {
-      "SB_LUT4": 949,
+      "SB_LUT4": 968,
       "SB_CARRY": 0,
       "SB_DFF": 504,
       "SB_RAM40_4K": 0,

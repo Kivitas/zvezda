@@ -21,6 +21,7 @@ Two environments are provided:
 from __future__ import annotations
 
 import math
+import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -151,12 +152,21 @@ class LabEnvironment(Environment):
         self.mounts = dict(mounts or {})
         self.t_mount_c = float(t_room_c if t_mount_c is None else t_mount_c)
         self.radiation = bool(radiation)
-        self._cache: tuple[int, Boundary] | None = None
+        self._cache: tuple[weakref.ref[ThermalNetwork], tuple[Any, ...], Boundary] | None = None
 
     def boundary(self, net: ThermalNetwork, t_s: float) -> Boundary:
-        key = id(net)
-        if self._cache is not None and self._cache[0] == key:
-            return self._cache[1]
+        key = (
+            self.t_room_c,
+            self.h_w_m2k,
+            self.t_mount_c,
+            self.radiation,
+            tuple(sorted(self.mounts.items())),
+            tuple(net.node_ids),
+            net.area_m2.tobytes(),
+            net.emissivity.tobytes(),
+        )
+        if self._cache is not None and self._cache[0]() is net and self._cache[1] == key:
+            return self._cache[2]
         n = len(net.node_ids)
         g_conv = self.h_w_m2k * net.area_m2
         g_mount = np.zeros(n)
@@ -169,7 +179,7 @@ class LabEnvironment(Environment):
             t_lin = np.where(g > 0, (g_conv * t_room + g_mount * t_mount) / np.where(g > 0, g, 1.0), t_room)
         r = SIGMA_SB * net.emissivity * net.area_m2 if self.radiation else np.zeros(n)
         b = Boundary(q_w=np.zeros(n), g_w_k=g, t_lin_k=t_lin, r_w_k4=r, t_rad_k=np.full(n, t_room))
-        self._cache = (key, b)
+        self._cache = (weakref.ref(net), key, b)
         return b
 
 

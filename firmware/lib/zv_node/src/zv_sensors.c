@@ -79,7 +79,8 @@ float zv_ina226_current_a(int16_t shunt_raw, float shunt_ohm, float cal_gain) {
 }
 
 uint32_t zv_heater_duty(float power_w, float full_w, float max_w, uint32_t duty_full) {
-  if (!isfinite(power_w) || power_w <= 0.0f || full_w <= 0.0f) return 0;
+  if (!isfinite(power_w) || power_w <= 0.0f || !isfinite(full_w) || full_w <= 0.0f) return 0;
+  if (!isfinite(max_w) || max_w <= 0.0f) return 0;
   if (power_w > max_w) power_w = max_w;
   float frac = power_w / full_w;
   if (frac > 1.0f) frac = 1.0f;

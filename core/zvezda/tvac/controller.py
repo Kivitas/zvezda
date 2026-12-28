@@ -93,7 +93,14 @@ class TvacController:
 
     def resume(self, t_s: float, status: NodeStatus) -> bool:
         """Operator: leave HOLD if the node is safe to heat again (profile time keeps running)."""
-        if self.state != "HOLD" or not status.arm_switch or not status.link_ok or status.mode != "NOMINAL":
+        if (
+            self.state != "HOLD"
+            or not status.arm_switch
+            or not status.link_ok
+            or status.mode != "NOMINAL"
+            or status.hk_age_s > self.profile.stale_hk_s
+            or math.isnan(status.hk_age_s)
+        ):
             return False
         self.state = "RUN"
         self.log.append((t_s, "RUN", "resumed by operator"))

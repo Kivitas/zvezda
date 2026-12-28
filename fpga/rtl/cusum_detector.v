@@ -27,7 +27,8 @@ module cusum_detector #(
     output reg         [31:0] out_g_pos,
     output reg         [31:0] out_g_neg
 );
-    reg [G_W-1:0] g_pos, g_neg;
+    (* keep = "true", syn_preserve = 1 *) reg [G_W-1:0] g_pos;
+    (* keep = "true", syn_preserve = 1 *) reg [G_W-1:0] g_neg;
 
     // two extra bits: one for the sign, one for overflow above G_W
     wire signed [G_W+1:0] x_ext = $signed({{(G_W-14){in_data[15]}}, in_data});
@@ -40,14 +41,24 @@ module cusum_detector #(
     wire [G_W-1:0] neg_next = sum_neg[G_W+1] ? {G_W{1'b0}} :
                               sum_neg[G_W]   ? {G_W{1'b1}} : sum_neg[G_W-1:0];
 
-    wire [31:0] pos32 = {{(32-G_W){1'b0}}, pos_next} ;
-    wire [31:0] neg32 = {{(32-G_W){1'b0}}, neg_next} ;
+    wire [31:0] pos32;
+    wire [31:0] neg32;
+    generate
+        if (G_W < 32) begin : gen_g_ext
+            assign pos32 = {{(32-G_W){1'b0}}, pos_next};
+            assign neg32 = {{(32-G_W){1'b0}}, neg_next};
+        end else begin : gen_g_full
+            assign pos32 = pos_next;
+            assign neg32 = neg_next;
+        end
+    endgenerate
     wire alarm_pos = pos32 > H;
     wire alarm_neg = neg32 > H;
 
     assign out_channel = CHANNEL;
     assign in_ready = !out_valid || out_ready;
 
+    (* keep = "true", syn_preserve = 1 *)
     always @(posedge clk) begin
         if (rst) begin
             g_pos        <= {G_W{1'b0}};
@@ -55,8 +66,6 @@ module cusum_detector #(
             out_valid    <= 1'b0;
             out_flags    <= 8'd0;
             out_residual <= 16'sd0;
-            out_g_pos    <= 32'd0;
-            out_g_neg    <= 32'd0;
         end else begin
             if (out_ready)
                 out_valid <= 1'b0;
@@ -66,9 +75,35 @@ module cusum_detector #(
                 out_valid    <= 1'b1;
                 out_flags    <= {6'd0, alarm_neg, alarm_pos};
                 out_residual <= in_data;
-                out_g_pos    <= pos32;
-                out_g_neg    <= neg32;
             end
         end
     end
+
+    generate
+        if (RESET_ON_ALARM == 0) begin : gen_out_g_alias
+            // g_pos/g_neg already hold pos_next/neg_next without clearing on alarm,
+            // so aliasing saves 2*G_W duplicate FFs per lane and prevents cross-lane merge.
+            if (G_W < 32) begin : gen_alias_ext
+                always @(*) begin
+                    out_g_pos = {{(32-G_W){1'b0}}, g_pos};
+                    out_g_neg = {{(32-G_W){1'b0}}, g_neg};
+                end
+            end else begin : gen_alias_full
+                always @(*) begin
+                    out_g_pos = g_pos;
+                    out_g_neg = g_neg;
+                end
+            end
+        end else begin : gen_out_g_reg
+            always @(posedge clk) begin
+                if (rst) begin
+                    out_g_pos <= 32'd0;
+                    out_g_neg <= 32'd0;
+                end else if (in_valid && in_ready) begin
+                    out_g_pos <= pos32;
+                    out_g_neg <= neg32;
+                end
+            end
+        end
+    endgenerate
 endmodule

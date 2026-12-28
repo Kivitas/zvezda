@@ -1,7 +1,7 @@
 # prove: unbounded k-induction of plausibility.v's internal assertions (range_fail never changes
 #        rate reference or stuck run; reference in range; valid == no failure bits) plus
 #        port-level AXI-stream hold and one-hot/upper-zero flag encoding on every taken sample.
-# bmc:   bounded proof (depth 12, STUCK_N=3) of end-to-end black-box flag encoding and
+# bmc:   bounded proof (depth 8, STUCK_N=3) of end-to-end black-box flag encoding and
 #        rate_fail reference non-interference across range_fail samples.
 # cover: reaches valid, range_fail (before & after ref), rate_fail (including right after a
 #        range_fail), stuck (STUCK_N=3), and output backpressure stall.

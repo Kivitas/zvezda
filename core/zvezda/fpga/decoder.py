@@ -5,12 +5,13 @@ on top of :mod:`zvezda.ccsds.packet` and :mod:`zvezda.fpga.codes`.
 
 TM APIDs (``packet_type = 0``): ``0x210``–``0x270`` -> :class:`~zvezda.messages.Envelope`
 with ``kind=SourceKind.FPGA`` (or :class:`ProbeChunk` for ``0x270 PROBE``).
-TC APIDs (``packet_type = 1``): ``0x280``–``0x286`` -> encoded CCSDS Space Packet bytes.
+TC APIDs (``packet_type = 1``): ``0x280``–``0x287`` -> encoded CCSDS Space Packet bytes.
 """
 from __future__ import annotations
 
 import functools
 import struct
+from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
@@ -57,6 +58,7 @@ _TC_INJECT_UNSIGNED = struct.Struct(">BBHI")
 _TC_FAULT_INJECT = struct.Struct(">BBH")
 _TC_PROBE_ARM = struct.Struct(">HH")
 _TC_SET_INJECT_MODE = struct.Struct(">B")
+_TC_LIDAR_SECTORS = struct.Struct(">HHHB")
 
 _SEVERITY_MAP: dict[int, Severity] = {
     codes.SEV_INFO: Severity.INFO,
@@ -218,6 +220,18 @@ def thermal_plausibility_warnings(flags: int) -> tuple[str, ...]:
     return tuple(warnings)
 
 
+def power_flag_warnings(flags: int) -> tuple[str, ...]:
+    """Return active warning labels for a ``0x211 POWER`` flags byte."""
+    warnings: list[str] = []
+    if not (flags & codes.POWER_FLAG_VALID):
+        warnings.append("invalid")
+    if flags & codes.POWER_FLAG_OVERCURRENT:
+        warnings.append("OVERCURRENT")
+    if flags & codes.POWER_FLAG_FAULTED:
+        warnings.append("FAULTED")
+    return tuple(warnings)
+
+
 def decode_thermal_payload(payload: bytes) -> tuple[int, int, int, float]:
     """Unpack a ``0x210 THERMAL`` payload into ``(node_id, flags, temp_q7, temp_c)``."""
     if len(payload) != _TM_THERMAL.size:
@@ -343,6 +357,28 @@ def encode_set_inject_mode(on: bool | int, *, seq: int = 0, t_us: int = 0) -> by
     """Encode a ``0x286 SET_INJECT_MODE`` telecommand packet."""
     payload = _TC_SET_INJECT_MODE.pack(1 if on else 0)
     return encode(codes.APID_TC_SET_INJECT_MODE, seq, t_us, payload, packet_type=TC)
+
+
+def encode_lidar_sectors(
+    left_mm: int,
+    front_mm: int,
+    right_mm: int,
+    valid_mask: int,
+    *,
+    seq: int = 0,
+    t_us: int = 0,
+) -> bytes:
+    """Encode a ``0x287 LIDAR_SECTORS`` telecommand packet."""
+    mask = _check_u8("valid_mask", valid_mask)
+    if mask & ~0x07:
+        raise ValueError(f"valid_mask must only use bits [2:0], got 0x{mask:02X}")
+    payload = _TC_LIDAR_SECTORS.pack(
+        _check_u16("left_mm", left_mm),
+        _check_u16("front_mm", front_mm),
+        _check_u16("right_mm", right_mm),
+        mask,
+    )
+    return encode(codes.APID_TC_LIDAR_SECTORS, seq, t_us, payload, packet_type=TC)
 
 
 # --------------------------------------------------------------------------- TM decoders
@@ -471,12 +507,33 @@ def packet_to_fpga_item(pkt: Packet) -> Envelope | ProbeChunk:
 
     if apid == codes.APID_TM_POWER:
         _require_len("POWER", payload, _TM_POWER.size)
-        group_id, _flags, power_mw = _TM_POWER.unpack(payload)
+        group_id, flags, power_mw = _TM_POWER.unpack(payload)
         group = resolve_group_name(group_id)
+        power_w = power_mw / POWER_SCALE_MW
+        if not (flags & codes.POWER_FLAG_VALID):
+            warnings = power_flag_warnings(flags)
+            ev = Event(
+                code="PLAUS_INVALID",
+                severity=Severity.MEDIUM,
+                subsystem="power",
+                channel=f"power.{group}",
+                message=f"PLAUS_INVALID ch=power.{group} power_w={power_w:.3f} flags=0x{flags:02X}",
+                level="L0",
+                data={
+                    "group": group,
+                    "group_id": group_id,
+                    "power_mw": power_mw,
+                    "power_w": power_w,
+                    "flags": flags,
+                    "flag_names": list(decode_power_flags(flags)),
+                    "warnings": list(warnings),
+                },
+            )
+            return _make_envelope(pkt, f"fpga.power.{group}", ev)
         return _make_envelope(
             pkt,
             f"fpga.power.{group}",
-            PowerReading(channel=group, voltage_v=0.0, current_a=0.0, power_w=power_mw / POWER_SCALE_MW),
+            PowerReading(channel=group, voltage_v=0.0, current_a=0.0, power_w=power_w),
         )
 
     if apid == codes.APID_TM_EVENT:
@@ -540,8 +597,10 @@ def packet_to_fpga_item(pkt: Packet) -> Envelope | ProbeChunk:
             rx_crc_errors,
             uptime_s,
         ) = _TM_HK.unpack(payload)
+        if mode not in codes.MODE_NAMES:
+            raise PacketError(f"unknown HK mode code: {mode}")
         params = {
-            "mode": float(mode),
+            "mode": float(mode + codes.MODE_PROTO_OFFSET),
             "load_mask": float(load_mask),
             "shed_mask": float(shed_mask),
             "flags": float(flags),
@@ -614,7 +673,9 @@ class FpgaStreamDecoder:
         self.packets: int = 0
         self.decode_errors: int = 0
         self.last_thermal_flags: dict[str, int] = {}
-        self.thermal_warnings: list[dict[str, Any]] = []
+        self.thermal_warnings: deque[dict[str, Any]] = deque(maxlen=256)
+        self.last_power_flags: dict[str, int] = {}
+        self.power_warnings: deque[dict[str, Any]] = deque(maxlen=256)
 
     @property
     def dropped_bytes(self) -> int:
@@ -648,6 +709,19 @@ class FpgaStreamDecoder:
                         "flags": flags,
                         "warnings": warns,
                     })
+            elif pkt.apid == codes.APID_TM_POWER:
+                group_id, flags, _power_mw = _TM_POWER.unpack(pkt.payload)
+                group = resolve_group_name(group_id)
+                self.last_power_flags[group] = flags
+                warns = power_flag_warnings(flags)
+                if warns:
+                    self.power_warnings.append({
+                        "t_us": pkt.t_us,
+                        "seq": pkt.seq,
+                        "group": group,
+                        "flags": flags,
+                        "warnings": warns,
+                    })
             self.packets += 1
             items.append(item)
         return items
@@ -667,3 +741,5 @@ class FpgaStreamDecoder:
         self.decode_errors = 0
         self.last_thermal_flags.clear()
         self.thermal_warnings.clear()
+        self.last_power_flags.clear()
+        self.power_warnings.clear()

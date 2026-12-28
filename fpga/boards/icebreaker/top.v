@@ -19,11 +19,12 @@ module top (
     output wire [2:0] sonar_trig,  // P1A8..P1A10 (pins 48, 46, 44)
     input  wire [2:0] sonar_echo   // P1B1..P1B3 (pins 43, 38, 34)
 );
-    // Power-on reset shift register (iCE40 FFs initialize to 0 after config)
-    // combined with 2-FF synchronized active-low pushbutton reset.
-    reg [3:0] por_sr = 4'b0000;
+    // Power-on reset saturating counter (iCE40 FFs initialize to 0 after config;
+    // 4095 cycles ~= 341 us @ 12 MHz) combined with 2-FF synchronized active-low pushbutton reset.
+    reg [11:0] por_sr = 12'd0;
     always @(posedge clk) begin
-        por_sr <= {por_sr[2:0], 1'b1};
+        if (por_sr != 12'hFFF)
+            por_sr <= por_sr + 12'd1;
     end
 
     reg btn_meta = 1'b0;
@@ -33,7 +34,7 @@ module top (
         btn_sync <= btn_meta;
     end
 
-    wire rst = (~por_sr[3]) | btn_sync;
+    wire rst = (por_sr != 12'hFFF) | btn_sync;
 
     wire [2:0] mode_w;
     /* verilator lint_off UNUSEDSIGNAL */

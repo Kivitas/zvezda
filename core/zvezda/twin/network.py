@@ -18,6 +18,8 @@ States are temperatures in kelvin.
 """
 from __future__ import annotations
 
+import math
+import warnings
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -198,10 +200,15 @@ class ThermalNetwork:
     def initial_state(self, T0_c: float | Mapping[str, float] | None = None) -> np.ndarray:
         """State vector (kelvin), uniform ``T0_c`` or per-node mapping (missing -> initial_temp_c)."""
         base = self.initial_temp_c if T0_c is None or isinstance(T0_c, Mapping) else float(T0_c)
+        if not math.isfinite(base) or base <= -K0:
+            raise ValueError(f"T0_c must be finite and > {-K0}, got {base!r}")
         x = np.full(self.n, base + K0)
         if isinstance(T0_c, Mapping):
             for nid, v in T0_c.items():
-                x[self.index(nid)] = float(v) + K0
+                vf = float(v)
+                if not math.isfinite(vf) or vf <= -K0:
+                    raise ValueError(f"T0_c[{nid!r}] must be finite and > {-K0}, got {v!r}")
+                x[self.index(nid)] = vf + K0
         return x
 
     def temps_c(self, state: np.ndarray) -> dict[str, float]:
@@ -274,7 +281,7 @@ class ThermalNetwork:
         return float(np.sum(b.g_w_k * (T - b.t_lin_k) + b.r_w_k4 * (T ** 4 - b.t_rad_k ** 4)))
 
     def _solve_be(self, T0: np.ndarray, dt: float, P: np.ndarray, env: Environment, t_end: float,
-                  prm: _Params, tol: float = 1e-7, max_iter: int = 12) -> np.ndarray:
+                  prm: _Params, tol: float = 1e-7, max_iter: int = 12, _depth: int = 0) -> np.ndarray:
         """One backward-Euler step for a batch. T0 (M, n), P (n,) or (M, n). Returns (M, n)."""
         b = env.boundary(self, t_end)
         g = b.g_w_k * prm.sink_scale
@@ -287,21 +294,59 @@ class ThermalNetwork:
         eye_idx = np.arange(n)
         has_rad = bool(np.any(r)) or bool(len(self.rad_links) and np.any(prm.R))
         T = T0.copy()
+        ok = True
+        converged = not has_rad
         for _ in range(max_iter if has_rad else 1):
-            T3 = T ** 3
-            T4 = T3 * T
-            F = diag0 * T + np.einsum("mij,mj->mi", K, T) + r * T4 - rhs0
-            J = K.copy()
-            J[:, eye_idx, eye_idx] += diag0 + 4.0 * r * T3
-            if len(self.rad_links):
-                f = prm.R * (T4 @ self._Br.T)                          # (M, nr)
-                F += f @ self._Br
-                A = prm.R[:, :, None] * self._Br[None, :, :] * (4.0 * T3)[:, None, :]  # (M, nr, n)
-                J += np.matmul(self._Br.T[None, :, :], A)
-            dT = np.linalg.solve(J, F[:, :, None])[:, :, 0]
-            T = np.maximum(T - dT, 1.0)
-            if float(np.max(np.abs(dT))) < tol:
+            with np.errstate(over="ignore", invalid="ignore"):
+                T3 = T ** 3
+                T4 = T3 * T
+                F = diag0 * T + np.einsum("mij,mj->mi", K, T) + r * T4 - rhs0
+                J = K.copy()
+                J[:, eye_idx, eye_idx] += diag0 + 4.0 * r * T3
+                if len(self.rad_links):
+                    f = prm.R * (T4 @ self._Br.T)                          # (M, nr)
+                    F += f @ self._Br
+                    A = prm.R[:, :, None] * self._Br[None, :, :] * (4.0 * T3)[:, None, :]  # (M, nr, n)
+                    J += np.matmul(self._Br.T[None, :, :], A)
+            if not (np.all(np.isfinite(F)) and np.all(np.isfinite(J))):
+                ok = False
                 break
+            try:
+                dT = np.linalg.solve(J, F[:, :, None])[:, :, 0]
+            except np.linalg.LinAlgError:
+                ok = False
+                break
+            if not np.all(np.isfinite(dT)):
+                ok = False
+                break
+            T_next = np.maximum(T - dT, 1.0)
+            if not np.all(np.isfinite(T_next)):
+                ok = False
+                break
+            T = T_next
+            if float(np.max(np.abs(dT))) < tol:
+                converged = True
+                break
+        if not ok or not np.all(np.isfinite(T)):
+            if _depth < 8:
+                t_mid = t_end - 0.5 * dt
+                T_mid = self._solve_be(T0, 0.5 * dt, P, env, t_mid, prm, tol=tol, max_iter=max_iter,
+                                       _depth=_depth + 1)
+                return self._solve_be(T_mid, 0.5 * dt, P, env, t_end, prm, tol=tol, max_iter=max_iter,
+                                      _depth=_depth + 1)
+            warnings.warn(
+                f"_solve_be produced non-finite temperatures at t_end={t_end:.3f}s "
+                f"(dt={dt:.3e}s); keeping T0",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+            return T0.copy()
+        if has_rad and not converged and _depth == 0:
+            warnings.warn(
+                f"_solve_be did not converge in {max_iter} iterations at t_end={t_end:.3f}s (dt={dt:.3e}s)",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         return T
 
     def step(self, state: np.ndarray, dt_s: float, node_power_w: Mapping[str, float] | np.ndarray | None,
@@ -320,6 +365,8 @@ class ThermalNetwork:
     def step_batch(self, states: np.ndarray, dt_s: float, P: np.ndarray, env: Environment | None,
                    t_s: float, params: _Params) -> np.ndarray:
         """Batched step for ensembles: ``states`` (M, n) kelvin, ``P`` (n,) W, ``params`` from ensemble_params."""
+        if dt_s <= 0:
+            return np.array(states, dtype=float, copy=True)
         return self._solve_be(np.asarray(states, dtype=float), float(dt_s), P, self._env(env), t_s + dt_s, params)
 
     def steady_state(self, node_power_w: Mapping[str, float] | np.ndarray | None, env: Environment | None = None,

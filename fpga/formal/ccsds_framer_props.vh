@@ -135,8 +135,7 @@
                 assert (f_cnt == {{(16-IW){1'b0}}, idx});
                 if (idx >= 5) assert (f_len[15:8] == len[15:8]);
                 if (idx >= 6) assert (f_len == len);
-                if (idx <= body_end) assert (crc == f_crc);
-                else assert (crc == f_crc);
+                assert (crc == f_crc);
             end else begin
                 assert (f_cnt == 16'd0);
             end

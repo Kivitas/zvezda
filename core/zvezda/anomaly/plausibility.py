@@ -122,8 +122,10 @@ class RateCheck:
         if not math.isfinite(v):
             return []
         prev = self._prev
+        if prev is not None and t_us <= prev[0]:
+            return []
         self._prev = (t_us, v)
-        if prev is None or t_us <= prev[0]:
+        if prev is None:
             return []
         rate = (v - prev[1]) / ((t_us - prev[0]) * 1e-6)
         if abs(rate) > self.max_rate:

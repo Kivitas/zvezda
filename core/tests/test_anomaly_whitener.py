@@ -98,7 +98,8 @@ def test_periodic_baseline_recovers_orbit_profile_with_drift():
     from zvezda.anomaly.whitening import PeriodicBaseline
     P = 5400.0
     t = np.arange(0.0, P, 1.0) + 900.0
-    prof = lambda tt: 0.3 * np.sin(2 * np.pi * tt / P) + 0.1 * np.cos(6 * np.pi * tt / P)
+    def prof(tt):
+        return 0.3 * np.sin(2 * np.pi * tt / P) + 0.1 * np.cos(6 * np.pi * tt / P)
     drift = 0.1 * (t - t[-1]) / P                     # +0.1 degC over the window
     x = prof(t) + drift + np.random.default_rng(0).normal(0, 0.09, t.size)
     b = PeriodicBaseline(P, harmonics=20)

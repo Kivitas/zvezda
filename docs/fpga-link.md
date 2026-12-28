@@ -92,7 +92,7 @@ Triggerable event bits are placed in `[15:0]` of the canonical 32-bit `0x270 PRO
 
 Per [`docs/adr/0005-ice40-start-ecp5-fallback.md`](adr/0005-ice40-start-ecp5-fallback.md), the iCEBreaker (`iCE40UP5K-SG48`) target serves as the Stage 4 evaluation platform and moves to ULX3S (`ECP5`) if utilization exceeds `~70 %` (`3,696 LCs`) or timing/TMR expansion runs out of headroom. Measured [`fpga/reports/utilization.json`](../fpga/reports/utilization.json) reports:
 
-- **Logic cells:** `5,121 / 5,280` (`97.0 %`, exceeds `70 %` threshold)
-- **Primitives:** `4,537 SB_LUT4`, `1,701 SB_DFF*`, `5 / 30 SB_RAM40_4K`, `48 / 48` `u_tmr_state` FFs preserved (`A=16, B=16, C=16`)
-- **Timing:** `Fmax = 10.60 MHz` vs `12.00 MHz` target (`timing_met: false`)
-- **Decision:** **`ecp5_fallback_recommended: true`** — Stage 5 `fusion_vote.v` (`628 SB_LUT4`, `59 FFs`, `231 SB_CARRY` standalone) and TC `0x287 LIDAR_SECTORS` are verified standalone and held for the ULX3S/ECP5 migration rather than squeezed into the 97 %-full iCE40UP5K image.
+- **Logic cells:** `5,235 / 5,280` (`99.2 %`, exceeds `70 %` threshold)
+- **Primitives:** `4,651 SB_LUT4`, `1,724 SB_DFF*`, `5 / 30 SB_RAM40_4K`, `48 / 48` `u_tmr_state` FFs preserved (`A=16, B=16, C=16`), `cusum_a=53 / cusum_b=53` DMR FFs preserved
+- **Timing:** `Fmax = 9.97 MHz` vs `12.00 MHz` target (`timing_met: false`)
+- **Decision:** **`ecp5_fallback_recommended: true`** — Stage 5 `fusion_vote.v` (`628 SB_LUT4`, `59 FFs`, `231 SB_CARRY` standalone), TC `0x287 LIDAR_SECTORS`, and banked multi-node `plausibility` are held for the ULX3S/ECP5 migration rather than squeezed into the 99 %-full iCE40UP5K image.

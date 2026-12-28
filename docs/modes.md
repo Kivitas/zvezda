@@ -13,7 +13,7 @@ stateDiagram-v2
     NOMINAL --> DEGRADED: channel or thermal source isolated (L1)
     NOMINAL --> SAFE: red limit persists, host lost, overcurrent, blind safe node
     DEGRADED --> SAFE: same SAFE causes
-    DEGRADED --> NOMINAL: MODE_RECOVER (ground), no active breach
+    DEGRADED --> NOMINAL: MODE_RECOVER (ground) or L1 recover_degraded(), no active breach
     SAFE --> SURVIVAL: critical temperature (persisted)
     SAFE --> NOMINAL: MODE_RECOVER (ground), no active breach
     SURVIVAL --> NOMINAL: MODE_RECOVER (ground), no active breach
@@ -57,20 +57,32 @@ red limit, a host loss or a blind safe node is already present.
 
 ## Entry to SURVIVAL
 
-- **Critical temperature persists.** A node reaches its critical limit (`critical_c` per node, otherwise red +
-  `critical_margin_c` = 15 degC; battery is 55 degC) for `persist_s`. From BOOT it goes straight to SURVIVAL.
-  Otherwise it goes via SAFE.
+- **Critical temperature persists.** A node reaches its critical limit (node-level `critical_c` override,
+  else `supervisor.yaml` `critical_c` override, otherwise `limit_c + critical_margin_c` = 15.0 °C;
+  `battery` is **55.0 °C** via node-level override on `config/thermal/spacecraft.yaml` Li-ion pack vs
+  **75.0 °C** inherited from `limit_c: 60.0 °C` on `config/thermal/lab_rig.yaml` battery emulator
+  resistor) for `persist_s`. From BOOT it goes straight to SURVIVAL. Otherwise it goes via SAFE.
 - **Failed self-test** (see above).
 
 ## Recovery
 
-Leaving SAFE, DEGRADED or SURVIVAL for NOMINAL needs the ground telecommand `MODE_RECOVER`, and it is refused
-while any breach is active (a node above red, or an overcurrent that has not cleared). Recovery:
+Leaving `SAFE` or `SURVIVAL` for `NOMINAL` strictly requires the ground telecommand `MODE_RECOVER`
+(`by_ground=True` in [`ModeMachine`](../core/zvezda/fdir/modes.py)) and is refused while any breach is
+active (a node above red, or an overcurrent that has not cleared). Leaving `DEGRADED` for `NOMINAL`
+also uses `MODE_RECOVER` in the thermal/power `Supervisor`, **except** for autonomous L1 sensor-recovery
+paths via [`ModeMachine.recover_degraded()`](../core/zvezda/fdir/modes.py#L90-L108):
 
-- clears all isolations, blind flags and faulted groups;
-- does **not** switch shed loads back on. Ground re-enables them with explicit load commands;
-- keeps the plausibility detectors' state, so a sensor that is still bad is isolated again on its next sample;
-- counts as a ground contact and restarts the host watchdog.
+- **Autonomous L1 sensor recovery (`DEGRADED -> NOMINAL`):** L1 subsystems such as
+  [`FusionStage`](../core/zvezda/fusion/stage.py) may call `ModeMachine.recover_degraded()` after
+  `re_enable_n` consecutive valid, changing, in-range samples clear the isolated sensor channel (with no
+  active breach and no remaining isolated channels, per [`docs/plan.md`](plan.md) §4.3 FMECA). Calling
+  `recover_degraded()` from any mode other than `DEGRADED` raises `IllegalTransition`; `SAFE` and
+  `SURVIVAL` remain strictly gated behind ground `MODE_RECOVER`.
+- **Ground `MODE_RECOVER` (`Supervisor.recover()`):**
+  - clears all isolations, blind flags and faulted groups;
+  - does **not** switch shed loads back on. Ground re-enables them with explicit load commands;
+  - keeps the plausibility detectors' state, so a sensor that is still bad is isolated again on its next sample;
+  - counts as a ground contact and restarts the host watchdog.
 
 In SURVIVAL the telecommand service accepts only `MODE_RECOVER` (ZV-CMD-012). SAFE-to-SURVIVAL is
 autonomous and needs no telecommand.

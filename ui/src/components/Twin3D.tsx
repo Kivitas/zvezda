@@ -14,7 +14,8 @@ const isShell = (id: string) => id.startsWith('panel_') || id === 'radiator';
 
 function nodeTemp(id: string): number | undefined {
   const s = useStore.getState().data.series;
-  return (s.get(`thermal.${id}`) ?? s.get(`twin.${id}`))?.latest()?.[1];
+  const v = (s.get(`thermal.${id}`) ?? s.get(`twin.${id}`))?.latest()?.[1];
+  return v !== undefined && Number.isFinite(v) ? v : undefined;
 }
 
 function NodeBox({ node, onHover }: { node: ModelNode; onHover(id: string | null): void }) {

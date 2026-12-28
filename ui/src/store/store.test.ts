@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Envelope, Payloads } from '../types';
-import { emptyTelemetry, ingest } from './store';
+import { emptyTelemetry, ingest, useStore } from './store';
 
 function env<T extends keyof Payloads>(type: T, payload: Payloads[T], tS: number, seq = 0): Envelope {
   return {
@@ -86,5 +86,15 @@ describe('ingest', () => {
     t = ingest(t, [env('thermal', { node: 'mcu', temp_c: 20 }, 1, 0)]);
     expect(t.incidentCount).toBe(0);
     expect(t.incidentIds.size).toBe(0);
+  });
+
+  it('seeds mode only when data.mode is unset without overwriting stream mode', () => {
+    useStore.getState().clear();
+    expect(useStore.getState().data.mode).toBeNull();
+    useStore.getState().seedMode('NOMINAL');
+    expect(useStore.getState().data.mode).toBe('NOMINAL');
+    useStore.getState().seedMode('SAFE');
+    expect(useStore.getState().data.mode).toBe('NOMINAL');
+    useStore.getState().clear();
   });
 });
