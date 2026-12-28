@@ -36,6 +36,7 @@ RTL_SRCS := \
 	$(RTL_DIR)/i2c_master.v \
 	$(RTL_DIR)/zvezda_avionics.v
 
+RTL_HDRS     := $(RTL_DIR)/zv_codes.vh $(RTL_DIR)/zv_sup_cfg.vh
 TOP_SRC      := $(BOARD_DIR)/top.v
 PCF          := $(BOARD_DIR)/icebreaker.pcf
 
@@ -46,8 +47,10 @@ NEXTPNR_JSON := $(BUILD_DIR)/nextpnr_report.json
 NEXTPNR_LOG  := $(BUILD_DIR)/nextpnr.log
 BITSTREAM    := $(BUILD_DIR)/zvezda.bin
 
-UTIL_JSON    := $(REPORT_DIR)/utilization.json
-UTIL_MD      := $(REPORT_DIR)/utilization.md
+UTIL_JSON    ?= $(REPORT_DIR)/utilization.json
+UTIL_MD      ?= $(REPORT_DIR)/utilization.md
+CI_UTIL_JSON ?= $(REPORT_DIR)/ci_utilization.json
+CI_UTIL_MD   ?= $(REPORT_DIR)/ci_utilization.md
 
 VERILATOR_DIR := $(BUILD_DIR)/verilator_obj
 VERILATOR_BIN := $(VERILATOR_DIR)/Vzvezda_avionics
@@ -56,7 +59,7 @@ VERILATOR_TM  := $(BUILD_DIR)/verilator_tm.bin
 
 FORMAL_SPECS := crc16 ccsds_framer plausibility tmr_voter supervisor
 
-.PHONY: all lint sim sim-verilator formal synth pnr pnr-exploratory pack report clean
+.PHONY: all lint sim sim-verilator formal synth pnr pnr-exploratory pnr-report-exploratory pack report report-only clean
 
 all: lint sim sim-verilator formal synth pnr pack report
 
@@ -96,11 +99,13 @@ formal:
 
 # -nocarry avoids rigid vertical SB_CARRY column placement congestion in nextpnr-ice40
 # when iCE40UP5K logic-cell utilization approaches capacity (ADR-0005 tracking).
-synth: $(BUILD_DIR)
+$(YOSYS_JSON): $(RTL_SRCS) $(RTL_HDRS) $(TOP_SRC) | $(BUILD_DIR)
 	$(YOSYS) -l $(YOSYS_LOG) -p "\
 		read_verilog -I$(RTL_DIR) $(RTL_SRCS) $(TOP_SRC); \
 		synth_ice40 -device u -abc9 -nocarry -dffe_min_ce_use 10 -top top -json $(YOSYS_JSON); \
 		stat"
+
+synth: $(YOSYS_JSON)
 
 # Default `pnr` enforces the 12 MHz timing gate and fails loudly on timing miss.
 # Use `make pnr-exploratory` or `ALLOW_TIMING_FAIL=1` only to collect ADR-0005
@@ -111,7 +116,7 @@ ifeq ($(ALLOW_TIMING_FAIL),1)
 NEXTPNR_FLAGS     += --timing-allow-fail
 endif
 
-pnr: synth
+pnr: $(YOSYS_JSON) $(PCF)
 	$(NEXTPNR) $(NEXTPNR_FLAGS) \
 		--json $(YOSYS_JSON) \
 		--pcf $(PCF) \
@@ -119,13 +124,17 @@ pnr: synth
 		--report $(NEXTPNR_JSON) \
 		-l $(NEXTPNR_LOG)
 
-pnr-exploratory:
+pnr-exploratory: $(YOSYS_JSON)
 	$(MAKE) pnr ALLOW_TIMING_FAIL=1
+
+pnr-report-exploratory: $(YOSYS_JSON)
+	$(MAKE) pnr ALLOW_TIMING_FAIL=1
+	$(MAKE) report-only UTIL_JSON=$(CI_UTIL_JSON) UTIL_MD=$(CI_UTIL_MD)
 
 pack: pnr
 	$(ICEPACK) $(NEXTPNR_ASC) $(BITSTREAM)
 
-report: pnr
+report-only:
 	mkdir -p $(REPORT_DIR)
 	$(PYTHON) tools/utilization_report.py \
 		--json $(YOSYS_JSON) \
@@ -134,6 +143,10 @@ report: pnr
 		--out-json $(UTIL_JSON) \
 		--out-md $(UTIL_MD)
 
+report: pnr
+	$(MAKE) report-only
+
 clean:
 	rm -rf $(BUILD_DIR) $(TB_DIR)/build
+	rm -f $(CI_UTIL_JSON) $(CI_UTIL_MD)
 	@for spec in $(FORMAL_SPECS); do rm -rf $(FORMAL_DIR)/$$spec; done

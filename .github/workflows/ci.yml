@@ -12,6 +12,7 @@ jobs:
   python:
     name: Python (core, tools)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -31,6 +32,12 @@ jobs:
       - name: Lint
         run: ruff check --config core/pyproject.toml core tools
 
+      - name: Verify deterministic generators
+        run: |
+          python tools/gen_fw_config.py --check
+          python tools/gen_fpga_config.py --check
+          python tools/gen_telemetry_dict.py --check
+
       - name: Test
         working-directory: core
         run: python -m pytest
@@ -41,9 +48,20 @@ jobs:
           # Fail if the generated matrix is out of date with requirements/ or core/tests/.
           git diff --exit-code docs/traceability.md
 
-  ui:
-    name: UI (build)
+  firmware:
+    name: Firmware (host C11 build & ctest)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and test firmware/host
+        run: make test-fw
+
+  ui:
+    name: UI (test & build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -51,12 +69,57 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Build
+      - name: Test and build
         run: |
-          if [ ! -f ui/package.json ]; then
-            echo "ui/package.json not present yet; skipping UI build."
-            exit 0
-          fi
           cd ui
           npm ci
+          npm test
           npm run build
+
+  fpga:
+    name: FPGA (lint, sim, formal, synth)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: core/pyproject.toml
+
+      - name: Install FPGA toolchain
+        run: |
+          sudo apt-get update
+          # Omit --no-install-recommends so yosys pulls yosys-abc (required by supervisor.sby `abc pdr`).
+          sudo apt-get install -y \
+            iverilog verilator yosys nextpnr-ice40 fpga-icestorm z3
+          command -v yosys-abc
+          # Pin sby to release tag yosys-0.33 to match Ubuntu 24.04's yosys 0.33 package.
+          git clone --depth 1 --branch yosys-0.33 https://github.com/YosysHQ/sby.git /tmp/sby
+          sudo make -C /tmp/sby install
+          rm -rf /tmp/sby
+
+      - name: Install Python test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "core[dev]" "cocotb==2.1.0" pyyaml pytest
+
+      - name: Lint, simulate, formally verify, and synthesize
+        run: make -C fpga lint sim sim-verilator formal synth
+
+      - name: iCE40UP5K PnR exploration & utilization report (non-blocking ADR-0005 tracking)
+        # iCE40UP5K is at 97.0% LCs and 10.60 MHz < 12.0 MHz target; pnr-report-exploratory
+        # reuses build/zvezda.json without re-synthesizing and writes fpga/reports/ci_utilization.*.
+        continue-on-error: true
+        run: make -C fpga pnr-report-exploratory
+
+      - name: Upload iCE40UP5K exploratory utilization artifact
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: fpga-ice40-utilization
+          path: fpga/reports/ci_utilization.*
+          if-no-files-found: ignore

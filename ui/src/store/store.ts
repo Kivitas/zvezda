@@ -59,6 +59,8 @@ export interface Telemetry {
   commanded: Map<string, number>;
   tcLines: TcLine[];
   incidentRev: number;
+  incidentIds: Set<string>;
+  incidentCount: number;
   nextEventId: number;
 }
 
@@ -75,6 +77,8 @@ export function emptyTelemetry(): Telemetry {
     commanded: new Map(),
     tcLines: [],
     incidentRev: 0,
+    incidentIds: new Set(),
+    incidentCount: 0,
     nextEventId: 1,
   };
 }
@@ -148,6 +152,15 @@ export function ingest(state: Telemetry, batch: Envelope[]): Telemetry {
         const p = env.payload;
         t.events.push({ ...p, id: t.nextEventId++, t_us: env.t_aligned_us });
         if (t.events.length > MAX_EVENTS) t.events.splice(0, t.events.length - MAX_EVENTS);
+        if (p.code === 'INCIDENT_OPEN') {
+          const incId = typeof p.data?.incident_id === 'string' && p.data.incident_id ? p.data.incident_id : null;
+          if (incId === null) {
+            t.incidentCount++;
+          } else if (!t.incidentIds.has(incId)) {
+            t.incidentIds.add(incId);
+            t.incidentCount++;
+          }
+        }
         if (p.code === 'FDIR_ISOLATE') {
           // one source of several: the supervisor names it only in the message
           const one = /^(\S+) on \S+ isolated .*other sources still valid/.exec(p.message)?.[1];

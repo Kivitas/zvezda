@@ -50,4 +50,41 @@ describe('ingest', () => {
     t = ingest(t, [env('thermal', { node: 'mcu', temp_c: 21 }, 1)]);
     expect(t.series.get('thermal.mcu')!.columns()).toEqual([[1], [21]]);
   });
+
+  it('preserves incidentCount across >400 evicted events and resets on time jump', () => {
+    const incEvent = (code: string, incidentId?: string) => ({
+      code,
+      severity: 'HIGH' as const,
+      subsystem: 'thermal',
+      channel: 'thermal.fpga',
+      message: `${incidentId ?? 'INC'}: anomaly`,
+      level: 'L2',
+      data: incidentId ? { incident_id: incidentId } : {},
+    });
+
+    let t = ingest(emptyTelemetry(), [
+      env('event', incEvent('INCIDENT_OPEN', 'INC-0001'), 1, 0),
+      env('event', incEvent('INCIDENT_OPEN', 'INC-0001'), 2, 1), // duplicate incident_id ignored
+      env('event', incEvent('INCIDENT_UPDATE', 'INC-0001'), 3, 2),
+      env('event', incEvent('INCIDENT_OPEN', 'INC-0002'), 4, 3),
+      env('event', incEvent('INCIDENT_OPEN'), 5, 4), // no incident_id still counts once
+      env('event', incEvent('INCIDENT_CLOSE', 'INC-0001'), 6, 5),
+    ]);
+    expect(t.incidentCount).toBe(3);
+
+    // Push 450 more events so all original INCIDENT_OPEN events are evicted past MAX_EVENTS (400)
+    const filler: Envelope[] = [];
+    for (let i = 0; i < 450; i++) {
+      filler.push(env('event', incEvent('THERMAL_WARN'), 10 + i, 10 + i));
+    }
+    t = ingest(t, filler);
+    expect(t.events.length).toBe(400);
+    expect(t.events.some((e) => e.code === 'INCIDENT_OPEN')).toBe(false);
+    expect(t.incidentCount).toBe(3);
+
+    // Sim time jump back resets telemetry and incidentCount
+    t = ingest(t, [env('thermal', { node: 'mcu', temp_c: 20 }, 1, 0)]);
+    expect(t.incidentCount).toBe(0);
+    expect(t.incidentIds.size).toBe(0);
+  });
 });

@@ -140,7 +140,97 @@ function SensorFovCones() {
   );
 }
 
-function Scene({ model, onHover }: { model: Model; onHover(id: string | null): void }) {
+export const MAX_POINT_CLOUD_POINTS = 250_000;
+const STRESS_POINT_CLOUD_COUNT = 100_000;
+
+export interface PointCloudBuffers {
+  positions: Float32Array;
+  colors: Float32Array;
+  count: number;
+}
+
+/**
+ * Deterministic seeded PRNG (LCG) point-cloud buffer generator suitable for
+ * direct upload to a Three.js BufferGeometry (THREE.Points + BufferAttribute).
+ */
+export function buildPointCloudBuffers(
+  count = 100_000,
+  radiusM = 2.0,
+  seed = 42,
+): PointCloudBuffers {
+  const safeCount = Number.isFinite(count)
+    ? Math.max(0, Math.min(MAX_POINT_CLOUD_POINTS, Math.floor(count)))
+    : 100_000;
+  const safeRadius = Number.isFinite(radiusM) && radiusM > 0 ? radiusM : 2.0;
+  const positions = new Float32Array(safeCount * 3);
+  const colors = new Float32Array(safeCount * 3);
+
+  let state = Math.trunc(Number.isFinite(seed) ? seed : 42) >>> 0;
+  const nextRand = (): number => {
+    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+
+  for (let i = 0; i < safeCount; i++) {
+    const i3 = i * 3;
+    const u = nextRand();
+    const theta = nextRand() * Math.PI * 2;
+    const cosPhi = 2 * nextRand() - 1;
+    const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
+    // Keep strictly within [0.12 * R, 0.9999 * R] so Float32 rounding stays <= radiusM
+    const r = safeRadius * (0.12 + 0.8799 * Math.cbrt(u));
+
+    positions[i3] = r * sinPhi * Math.cos(theta);
+    positions[i3 + 1] = r * cosPhi * 0.45;
+    positions[i3 + 2] = r * sinPhi * Math.sin(theta);
+
+    const t = r / safeRadius;
+    colors[i3] = 0.22 + 0.28 * (1 - t);
+    colors[i3 + 1] = 0.65 + 0.28 * (1 - t);
+    colors[i3 + 2] = 0.90 + 0.10 * (1 - t);
+  }
+
+  return { positions, colors, count: safeCount };
+}
+
+function PointCloudStress({ count = STRESS_POINT_CLOUD_COUNT }: { count?: number }) {
+  const resources = useMemo(() => {
+    const { positions, colors } = buildPointCloudBuffers(count, 1.8, 42);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geometry.computeBoundingSphere();
+
+    const material = new THREE.PointsMaterial({
+      size: 0.012,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    return { geometry, material };
+  }, [count]);
+
+  useEffect(() => {
+    return () => {
+      resources.geometry.dispose();
+      resources.material.dispose();
+    };
+  }, [resources]);
+
+  return <points geometry={resources.geometry} material={resources.material} raycast={() => null} />;
+}
+
+function Scene({
+  model,
+  onHover,
+  stressCloud,
+}: {
+  model: Model;
+  onHover(id: string | null): void;
+  stressCloud: boolean;
+}) {
   const sun = useRef<THREE.DirectionalLight>(null);
   const eclipse = useTelemetry(1000).tUs / 1e6;
   const dark = inEclipse(eclipse);
@@ -181,6 +271,7 @@ function Scene({ model, onHover }: { model: Model; onHover(id: string | null): v
         <meshBasicMaterial color={sunColor} transparent opacity={dark ? 0.05 : 0.2} />
       </mesh>
       <SensorFovCones />
+      {stressCloud && <PointCloudStress />}
       <gridHelper args={[1.4, 28, '#1b2a44', '#121d31']} position={[0, -0.25, 0]} />
       <OrbitControls enablePan={false} minDistance={0.4} maxDistance={2} target={[0, 0.02, 0]} />
     </>
@@ -209,14 +300,16 @@ function OrbitInset({ tS }: { tS: number }) {
 
 export default function Twin3D({ model }: { model: Model }) {
   const [hover, setHover] = useState<string | null>(null);
+  const [stressCloud, setStressCloud] = useState(false);
   const data = useTelemetry(500);
+  const selected = useStore((s) => s.selected);
   const select = useStore((s) => s.select);
   const node = model.nodes.find((n) => n.id === hover);
   const over = model.nodes.filter((n) => (nodeTemp(n.id) ?? -1e9) > n.limit_c);
   return (
     <div className={`twin3d ${hover ? 'hovering' : ''}`}>
       <Canvas camera={{ position: [0.57, 0.39, 0.66], fov: 40, near: 0.05 }} dpr={[1, 2]}>
-        <Scene model={model} onHover={setHover} />
+        <Scene model={model} onHover={setHover} stressCloud={stressCloud} />
         {node && (
           <Html position={toThree(node.pos)} style={{ pointerEvents: 'none' }}>
             <div className="tip">
@@ -233,7 +326,7 @@ export default function Twin3D({ model }: { model: Model }) {
           const t = nodeTemp(n.id);
           return (
             <li key={n.id}>
-              <button onClick={() => select(n.id)} className={useStore.getState().selected === n.id ? 'on' : ''}>
+              <button onClick={() => select(n.id)} className={selected === n.id ? 'on' : ''}>
                 <span className="swatch" style={{ background: t === undefined ? '#33405a' : tempColor(t) }} />
                 <span>{n.id}</span>
                 <span>{t?.toFixed(1) ?? '--'}</span>
@@ -246,6 +339,15 @@ export default function Twin3D({ model }: { model: Model }) {
         <span>{TEMP_MIN} °C</span>
         <i style={{ background: TEMP_GRADIENT }} />
         <span>{TEMP_MAX} °C</span>
+        <button
+          type="button"
+          className={`twin-stress-btn ${stressCloud ? 'on' : ''}`}
+          aria-pressed={stressCloud}
+          onClick={() => setStressCloud((v) => !v)}
+          title="Mount/unmount 100,000-point WebGL2 BufferGeometry stress cloud"
+        >
+          {stressCloud ? '100k pts stress: ON' : '100k pts stress'}
+        </button>
       </div>
       {over.length > 0 && <div className="over-banner" role="alert">Above limit: {over.map((n) => n.name).join(', ')}</div>}
     </div>

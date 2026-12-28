@@ -531,9 +531,11 @@ function drawThermalCanvas(canvas: HTMLCanvasElement, snapshot: FusionSnapshot) 
 export interface FusionViewProps {
   snapshot?: FusionSnapshot | null;
   onSnapshot?: (next: FusionSnapshot) => void;
+  /** When false, pauses 2.5 Hz polling and aborts any in-flight poll request. */
+  active?: boolean;
 }
 
-function FusionViewInner({ snapshot: controlledSnapshot, onSnapshot }: FusionViewProps) {
+function FusionViewInner({ snapshot: controlledSnapshot, onSnapshot, active = true }: FusionViewProps) {
   const [internalSnapshot, setInternalSnapshot] = useState<FusionSnapshot | null>(null);
   const [layer, setLayer] = useState<FusionLayer>('fused');
   const [playing, setPlaying] = useState(true);
@@ -562,6 +564,8 @@ function FusionViewInner({ snapshot: controlledSnapshot, onSnapshot }: FusionVie
   isControlledRef.current = isControlled;
   const onSnapshotRef = useRef(onSnapshot);
   onSnapshotRef.current = onSnapshot;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   const commitSnapshot = useCallback((next: FusionSnapshot) => {
     if (!mountedRef.current) return;
@@ -573,7 +577,7 @@ function FusionViewInner({ snapshot: controlledSnapshot, onSnapshot }: FusionVie
 
   const pollOnce = useCallback(
     async (step = 1) => {
-      if (inFlightRef.current || !mountedRef.current) return;
+      if (inFlightRef.current || !mountedRef.current || !activeRef.current) return;
       inFlightRef.current = true;
       const gen = reqGenRef.current;
       const ac = new AbortController();
@@ -616,6 +620,7 @@ function FusionViewInner({ snapshot: controlledSnapshot, onSnapshot }: FusionVie
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      didInitRef.current = false;
       inFlightRef.current = false;
       faultInFlightRef.current = false;
       pollAbortRef.current?.abort();
@@ -625,26 +630,33 @@ function FusionViewInner({ snapshot: controlledSnapshot, onSnapshot }: FusionVie
     };
   }, []);
 
-  // Perform initial fetch exactly once per mount lifecycle.
+  // Abort any in-flight poll immediately when hidden/inactive.
   useEffect(() => {
-    if (didInitRef.current) return;
+    if (!active) {
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+      inFlightRef.current = false;
+      setLoading(false);
+    }
+  }, [active]);
+
+  // Perform initial fetch exactly once per mount lifecycle when active.
+  useEffect(() => {
+    if (!active || didInitRef.current) return;
     didInitRef.current = true;
     void pollOnce(1);
-    return () => {
-      didInitRef.current = false;
-    };
-  }, [pollOnce]);
+  }, [active, pollOnce]);
 
-  // Steady 2.5 Hz polling only when playing; completely stopped when paused.
+  // Steady 2.5 Hz polling only when playing and active; completely stopped when paused or hidden.
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !active) return;
     const id = window.setInterval(() => {
       void pollOnce(1);
     }, POLL_INTERVAL_MS);
     return () => {
       window.clearInterval(id);
     };
-  }, [playing, pollOnce]);
+  }, [playing, active, pollOnce]);
 
   useEffect(() => {
     const el = wrapRef.current;
