@@ -1,0 +1,116 @@
+# FPGA avionics box: contracts
+
+Plan: `docs/plan.md` "Stage 4 — FPGA avionics box". ADR: `docs/adr/0005-ice40-start-ecp5-fallback.md`.
+No board is attached to the build container: everything here is verified in simulation (cocotb on
+Icarus and Verilator), formally where cheap (SymbiYosys), and synthesised and placed for the
+iCEBreaker (iCE40UP5K, SG48) with Yosys + nextpnr-ice40 to get utilisation and timing.
+
+## Layout
+
+```
+fpga/
+├── rtl/            # synthesisable Verilog-2005 (one module per file, file name = module name)
+├── golden/         # pure-integer Python reference models (package `golden`)
+├── tb/             # cocotb testbenches, one directory per module or group, plus tb/conftest helpers
+├── formal/         # SymbiYosys .sby files + property wrappers
+├── boards/icebreaker/  # top.v, pins .pcf, Makefile targets for synth/pnr/pack
+├── reports/        # generated utilisation + timing (committed summary JSON only)
+└── Makefile        # sim, formal, synth, report, all
+```
+
+Golden models live in `fpga/golden/` as a plain package `golden` (add `fpga/` to `sys.path` in tests).
+They use Python ints only (no floats, no numpy) so they define the bit-exact behaviour.
+
+## Toolchain (installed in the container)
+
+iverilog 12, Verilator 5.020, Yosys 0.33, nextpnr-ice40, icestorm (icepack), SymbiYosys (`sby`, built
+for yosys 0.33) with z3 and boolector, cocotb 2.1 (`pip`). Tests run with pytest via
+`cocotb_tools.runner` (cocotb 2.x API), default simulator icarus; Verilator must also pass for
+modules marked "verilator" in their test file. Tests are collected from `fpga/tb` by `make -C fpga sim`
+and by `cd core && python -m pytest ../fpga/tb` — keep runtime per module under ~20 s.
+
+## RTL conventions
+
+- Verilog-2005 that Yosys, Icarus and Verilator (`-Wall`, lint clean or explicitly waived in the file) all accept. No SystemVerilog in `rtl/`.
+- One clock `clk` (12 MHz on iCEBreaker; parameter `CLK_HZ`, default 12_000_000), synchronous active-high reset `rst`.
+- Streaming: `*_valid` / `*_ready` handshake (AXI-stream-like, transfer when both high), data held stable while `valid && !ready`.
+- All parameters have defaults; widths are parameters where cheap.
+- No initial blocks in synthesisable logic except where iCE40 needs RAM init; reset defines state.
+- Async inputs pass through a 2-FF synchroniser (`sync2.v`).
+
+## Number formats (shared by RTL, golden and ground decoder)
+
+| Quantity | Type | LSB | Notes |
+|---|---|---|---|
+| Temperature | int16 | 1/128 °C | ±256 °C range; DS18B20's 1/16 °C is exact in it |
+| Temperature residual | int16 | 1/128 °C | saturating |
+| Power | uint16 | 1 mW | 0–65.535 W |
+| Time | uint48 counter in µs, sent as uint64 | 1 µs | `timestamp_unit`; wraps after ~8.9 years |
+| Echo time | uint32 | 1 µs | `echo_timer` |
+| Q-format filter coefficients | int16 Q1.15 | 2^-15 | `fixed_mul_q` rounds half away from zero, saturates |
+
+Rounding: products are rounded *half away from zero* then saturated to the output width; the golden
+model's `fixed_mul_q(a, b, frac=15, width=16)` is the definition.
+
+## Link to the host (UART, 115200 8N1 default, parameter `BAUD`)
+
+CCSDS Space Packets exactly as `core/zvezda/ccsds/packet.py` (6-byte primary header, 8-byte µs time,
+payload, CRC-16/CCITT-FALSE over every preceding byte), but the payload is a **fixed big-endian
+layout** (network order, like the headers), not protobuf. The ground decoder
+(`core/zvezda/fpga/`) turns them into `Envelope`s with `kind=FPGA`.
+
+### FPGA → host (TM), APIDs 0x200–0x27F
+
+| APID | Name | Payload (big-endian) |
+|---|---|---|
+| 0x210 | THERMAL | `u8 node_id, u8 flags, i16 temp` (flags bit0 valid, bit1 range_fail, bit2 rate_fail, bit3 stuck) |
+| 0x211 | POWER | `u8 group_id, u8 flags, u16 power_mw` |
+| 0x220 | EVENT | `u16 code, u8 severity(0 info,1 yellow,2 red), u8 channel_id, i32 value, i32 limit` |
+| 0x221 | MODE | `u8 from_mode, u8 to_mode, u16 reason_code` |
+| 0x230 | HK | `u8 mode, u8 load_mask, u8 shed_mask, u8 flags, u16 heater_duty_q10, u16 tmr_mismatch_count, u16 dup_mismatch_count, u16 rx_crc_errors, u32 uptime_s` |
+| 0x240 | TC_ACK | `u16 tc_apid, u16 tc_seq, u8 status(0 accepted,1 completed,2 rejected), u8 reason` |
+| 0x260 | ECHO | `u8 channel, u8 flags, u32 echo_us` |
+| 0x261 | CUSUM | `u8 channel, u8 flags, i16 residual, u32 g_pos, u32 g_neg` |
+| 0x270 | PROBE | `u16 index, u16 count, n×u32 samples` (logic_probe dump chunks) |
+
+Mode codes: 0 BOOT, 1 NOMINAL, 2 DEGRADED, 3 SAFE, 4 SURVIVAL (same order as `zvezda.fdir.modes`).
+
+### Host → FPGA (TC), APIDs 0x280–0x2FF (packet type bit = 1)
+
+| APID | Name | Payload |
+|---|---|---|
+| 0x280 | SET_LOAD | `u8 group_id, u8 authorised, u16 power_mw` |
+| 0x281 | HEARTBEAT | empty |
+| 0x282 | MODE_RECOVER | empty |
+| 0x283 | INJECT_SAMPLE | `u8 kind(0 thermal,1 power,2 residual), u8 id, u16 value (i16 for thermal/residual), u32 t_us` (replay-injection mode) |
+| 0x284 | FAULT_INJECT | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (only when `FAULT_INJECT_EN` parameter = 1) |
+| 0x285 | PROBE_ARM | `u16 trigger_mask, u16 pre_samples` |
+| 0x286 | SET_INJECT_MODE | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE) |
+
+A TC with a bad CRC is dropped and counted (`rx_crc_errors`); a well-formed TC that fails a check gets
+TC_ACK status 2. Event codes: reuse the names in `zvezda.fdir` (map in `golden/codes.py`, mirrored in
+`rtl/zv_codes.vh` and `core/zvezda/fpga/codes.py`; one generator or a test keeps them in sync).
+
+## Supervisor (FPGA version of the onboard L1/L2 supervisor)
+
+Same behaviour *at decision level* as `core/zvezda/fdir/supervisor.py` for the lab rig config, in
+integer arithmetic. Inputs: thermal and power samples (from sensor front-ends or INJECT_SAMPLE),
+heartbeat and recover TCs, SET_LOAD TCs. Outputs: per-group load enable/limit, heater PWM gate, mode,
+events. Limits/persistence/hysteresis come from a generated header `rtl/zv_sup_cfg.vh` produced from
+the same YAML (`config/thermal/lab_rig.yaml`, `config/fdir/supervisor.yaml`, `config/fdir/modes.yaml`)
+by `tools/gen_fpga_config.py` (with `--check`, like `tools/gen_fw_config.py`).
+
+Required properties (formal where marked):
+- **F1 (formal):** if any valid sample of a safe-node is above its red limit for the persistence time, the heater gate is 0 from then on until MODE_RECOVER is accepted *and* every safe-node is back below red − hysteresis.
+- **F2 (formal):** heater gate is 0 in SAFE and SURVIVAL, and 0 during and after reset until a SET_LOAD is accepted in NOMINAL.
+- **F3 (formal):** heartbeat missing for `heartbeat_timeout` → SAFE.
+- Power-up: all loads at BOOT caps (heater 0).
+
+The mode/limit state registers are triplicated through `tmr_voter`; the residual/CUSUM pipeline uses
+`dup_compare`. A single bit flip in one TMR copy never changes an output (ZV-FDIR-003, formal on the
+voter + cocotb with `fault_injector`).
+
+## Bit-exact claim
+
+In replay-injection mode the same INJECT_SAMPLE stream gives byte-identical TM from the golden model,
+Icarus, and Verilator. Live asynchronous inputs are not expected to be bit-exact.
