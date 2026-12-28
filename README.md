@@ -22,10 +22,13 @@ recording. The rig is not built yet.
 
 ## Status
 
-**Stage 0–1 complete in simulation (plus FDIR, autopsy, recording).** The foundations (message contracts,
+**Stages 0–2 complete in software; FPGA avionics box in progress.** The foundations (message contracts,
 requirements, traceability, CI), the thermal and power vertical slice, the onboard fault supervisor, the
-autopsy service and the run recorder all run in simulation with no hardware. Hardware stages are planned,
-not started. See [docs/plan.md](docs/plan.md) for the full plan and stage ladder.
+autopsy service and the run recorder run in simulation. Stage 2 adds ESP32-S3 firmware with the
+supervisor ported to C, the heater/load board design, ground hardware ingest, a virtual rig, thermal
+calibration and TVAC-lite, all verified against the virtual rig; bring-up on real hardware is pending.
+See [docs/plan.md](docs/plan.md) for the full plan and stage ladder, and
+[docs/plan-critique.md](docs/plan-critique.md) for the review that shaped it.
 
 ## Architecture at a glance
 
@@ -104,6 +107,7 @@ CONTRACTS.md    Interfaces every workstream must keep to
 ## Documentation
 
 - [docs/plan.md](docs/plan.md): the project plan (goals, architecture, FDIR, build stages).
+- [docs/plan-critique.md](docs/plan-critique.md): the independent critique of plan v1 that shaped plan v2.
 - [CONTRACTS.md](CONTRACTS.md): integration contracts between the parts of the code.
 - [docs/adr/](docs/adr/): architecture decision records.
 - [docs/modes.md](docs/modes.md), [docs/timing.md](docs/timing.md), [docs/fmeca.md](docs/fmeca.md),
