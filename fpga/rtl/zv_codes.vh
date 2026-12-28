@@ -29,7 +29,7 @@ localparam [10:0] ZV_APID_TM_ECHO    = 11'h260;
 localparam [10:0] ZV_APID_TM_CUSUM   = 11'h261;
 localparam [10:0] ZV_APID_TM_PROBE   = 11'h270;
 
-// TC APIDs (host -> FPGA, fpga/CONTRACTS.md; 0x287 reserved)
+// TC APIDs (host -> FPGA, fpga/CONTRACTS.md)
 localparam [10:0] ZV_APID_TC_SET_LOAD        = 11'h280;
 localparam [10:0] ZV_APID_TC_HEARTBEAT       = 11'h281;
 localparam [10:0] ZV_APID_TC_MODE_RECOVER    = 11'h282;
@@ -37,6 +37,7 @@ localparam [10:0] ZV_APID_TC_INJECT_SAMPLE   = 11'h283;
 localparam [10:0] ZV_APID_TC_FAULT_INJECT    = 11'h284;
 localparam [10:0] ZV_APID_TC_PROBE_ARM       = 11'h285;
 localparam [10:0] ZV_APID_TC_SET_INJECT_MODE = 11'h286;
+localparam [10:0] ZV_APID_TC_LIDAR_SECTORS   = 11'h287;
 
 // Event severity codes (0x220 EVENT, u8)
 localparam [7:0] ZV_SEV_INFO   = 8'd0;

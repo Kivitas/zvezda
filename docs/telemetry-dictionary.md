@@ -9,7 +9,7 @@ Regenerate: `python3 tools/gen_telemetry_dict.py` · Check: `python3 tools/gen_t
 |---|---|
 | `core/zvezda/ccsds/apids.py` | `575bf31d536283d994c7ec7d412b1d6a7ea6e0f1c20895f96fe1cbc4959e080d` |
 | `proto/zvezda.proto` | `1599cbb7a44e4842af38772866f6532c1938c948017ae573a96b023bf2fc4d52` |
-| `fpga/CONTRACTS.md` | `32a168184a0721ac002a60c9e51703b08c0c56ed771c81b14141fca29f41b312` |
+| `fpga/CONTRACTS.md` | `7745d2980f5002698dd1956452caa2ba47610577b35fe5b76810a19393f203f1` |
 | `config/thermal/spacecraft.yaml` | `7474ea1bd55bcac3224df5db08202c04c1b3424c2dbb3de0c63261921f201312` |
 | `config/thermal/lab_rig.yaml` | `7768e7fd5643dbb92c767107698e032d4c3784218e2a1863d35960b161eaad7e` |
 | `config/fdir/supervisor.yaml` | `f6f982b18ea7b2263b67fc65c92ec5db25f32b69f3e804c5937f574287c8995e` |
@@ -63,7 +63,7 @@ Parsed from `proto/zvezda.proto` (`message Envelope` header fields and enums).
 - **Mode enum `+1` offset:** Protobuf `enum Mode` reserves `0` for `MODE_UNSPECIFIED` and encodes `BOOT..SURVIVAL` as `1..5`, whereas FPGA UART frames (`0x221 MODE`, `0x230 HK`) encode `BOOT..SURVIVAL` as `0..4` (`zvezda.fdir.modes` order). Bridging code must apply the `+1` / `-1` offset (`proto Mode == fpga_mode + 1`).
 - **APID collision risk (`NODE_APID_STEP = 0x100`):** if per-node APID allocation ever assigns offset `0x200` (node index `2`), host APIDs collide with the FPGA fixed-layout UART range (`0x200–0x2FF` per `fpga/CONTRACTS.md`) — e.g., `0x010 (thermal) + 0x200 = 0x210 == FPGA THERMAL` (and `0x211 POWER`, `0x220 EVENT`, `0x221 MODE`, `0x230 HK`, `0x240 TC_ACK`). Future per-node mappings must skip `0x200–0x2FF`.
 
-## 2. FPGA Fixed-Layout UART CCSDS TM/TC APIDs (0x210–0x286)
+## 2. FPGA Fixed-Layout UART CCSDS TM/TC APIDs (0x210–0x287)
 
 Parsed from `fpga/CONTRACTS.md` (UART 115200 8N1 default, big-endian network byte order; contract range `0x200–0x27F` TM, `0x280–0x2FF` TC). The ground decoder (`core/zvezda/fpga/`) maps FPGA TM frames into `Envelope` messages with `kind=FPGA`. Per `fpga/CONTRACTS.md` and `fpga/STATUS.md`, bit-exact equivalence between Python golden models, Verilator/Icarus, and FPGA applies strictly in **deterministic replay-injection mode** (`SET_INJECT_MODE` + `INJECT_SAMPLE`); live asynchronous sensor inputs are not expected to be bit-exact.
 
@@ -78,26 +78,27 @@ Parsed from `fpga/CONTRACTS.md` (UART 115200 8N1 default, big-endian network byt
 | Echo time | `uint32` | `1 µs` | `echo_timer` |
 | Q-format filter coefficients | `int16 Q1.15` | `2^-15` | `fixed_mul_q` rounds half away from zero, saturates |
 
-### FPGA TM & TC Packet Table (0x210–0x286)
+### FPGA TM & TC Packet Table (0x210–0x287)
 
 | APID | Direction | Name | Payload Layout (big-endian) | Units / Q-format / LSB |
 |---|---|---|---|---|
 | `0x210` | `TM` | `THERMAL` | `u8 node_id, u8 flags, i16 temp` (flags bit0 valid, bit1 range_fail, bit2 rate_fail, bit3 stuck) | temp: 1/128 °C (int16) |
-| `0x211` | `TM` | `POWER` | `u8 group_id, u8 flags, u16 power_mw` | power_mw: 1 mW (uint16) |
+| `0x211` | `TM` | `POWER` | `u8 group_id, u8 flags, u16 power_mw` (flags bit0 valid, bit1 overcurrent, bit2 faulted, bit3 shed, bit4 protected) | power_mw: 1 mW (uint16) |
 | `0x220` | `TM` | `EVENT` | `u16 code, u8 severity(0 info,1 yellow,2 red), u8 channel_id, i32 value, i32 limit` | value/limit: 1/128 °C or 1 mW (int32) |
 | `0x221` | `TM` | `MODE` | `u8 from_mode, u8 to_mode, u16 reason_code` | mode enum (0..4); reason_code uint16 |
 | `0x230` | `TM` | `HK` | `u8 mode, u8 load_mask, u8 shed_mask, u8 flags, u16 heater_duty_q10, u16 tmr_mismatch_count, u16 dup_mismatch_count, u16 rx_crc_errors, u32 uptime_s` | heater_duty_q10: Q0.10 (2^-10); uptime_s: 1 s |
 | `0x240` | `TM` | `TC_ACK` | `u16 tc_apid, u16 tc_seq, u8 status(0 accepted,1 completed,2 rejected), u8 reason` | status enum (0..2); apid/seq uint16 |
 | `0x260` | `TM` | `ECHO` | `u8 channel, u8 flags, u32 echo_us` | echo_us: 1 µs (uint32) |
 | `0x261` | `TM` | `CUSUM` | `u8 channel, u8 flags, i16 residual, u32 g_pos, u32 g_neg` | residual: 1/128 °C (int16); g_pos/g_neg: fixed-point uint32 |
-| `0x270` | `TM` | `PROBE` | `u16 index, u16 count, n×u32 samples` (logic_probe dump chunks) | samples: raw 32-bit logic-probe words (uint32) |
+| `0x270` | `TM` | `PROBE` | `u16 index, u16 count, n×u32 samples` (logic_probe dump chunks; canonical word layout below) | samples: raw 32-bit logic-probe words (uint32) |
 | `0x280` | `TC` | `SET_LOAD` | `u8 group_id, u8 authorised, u16 power_mw` | power_mw: 1 mW (uint16) |
 | `0x281` | `TC` | `HEARTBEAT` | empty | — (empty) |
 | `0x282` | `TC` | `MODE_RECOVER` | empty | — (empty) |
-| `0x283` | `TC` | `INJECT_SAMPLE` | `u8 kind(0 thermal,1 power,2 residual), u8 id, u16 value (i16 for thermal/residual), u32 t_us` (replay-injection mode) | value: 1/128 °C (int16) or 1 mW (uint16); t_us: 1 µs (uint32) |
-| `0x284` | `TC` | `FAULT_INJECT` | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (only when `FAULT_INJECT_EN` parameter = 1) | target enum (0..3); bit index uint8 |
+| `0x283` | `TC` | `INJECT_SAMPLE` | `u8 kind(0 thermal,1 power,2 residual), u8 id, u16 value (i16 for thermal/residual), u32 t_us` (replay-injection mode; tick advances on `Δt >= SUP_TICK_DIV_MS × 1000 µs`, multi-tick jumps pulse `sup_tick_ms_inj` once) | value: 1/128 °C (int16) or 1 mW (uint16); t_us: 1 µs (uint32) |
+| `0x284` | `TC` | `FAULT_INJECT` | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (requires `FAULT_INJECT_EN=1` and `arm_switch=1`; otherwise rejected with `TC_ACK` status 2) | target enum (0..3); bit index uint8 |
 | `0x285` | `TC` | `PROBE_ARM` | `u16 trigger_mask, u16 pre_samples` | trigger_mask uint16; pre_samples count |
-| `0x286` | `TC` | `SET_INJECT_MODE` | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE) | on: bool uint8 (0/1) |
+| `0x286` | `TC` | `SET_INJECT_MODE` | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE; entering mode clears `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`) | on: bool uint8 (0/1) |
+| `0x287` | `TC` | `LIDAR_SECTORS` | `u16 left_mm, u16 front_mm, u16 right_mm, u8 valid_mask` (unsigned 1 mm LSB; `valid_mask` bits `[2:0]` = `{right, front, left}`; `0xFFFF` = invalid; feeds `fusion_vote` on ECP5 target per ADR-0005) | left_mm/front_mm/right_mm: 1 mm (uint16, 0xFFFF invalid); valid_mask: bits [2:0] {right, front, left} |
 
 > **Note:** FPGA `Mode` (`0..4` in `0x221 MODE` and `0x230 HK`) has a **`-1` offset** relative to Protobuf `enum Mode` (`1..5`); valid FPGA APIDs span `0x200–0x2FF` (`0x200–0x27F` TM, `0x280–0x2FF` TC) per `fpga/CONTRACTS.md`.
 

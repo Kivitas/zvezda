@@ -1,8 +1,8 @@
 import { Html, Line, OrbitControls } from '@react-three/drei';
 import { Canvas, useFrame, type ThreeEvent } from '@react-three/fiber';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { inEclipse, ORBIT, subsystemColor, TEMP_GRADIENT, TEMP_MAX, TEMP_MIN, tempColor } from '../lib/theme';
+import { inEclipse, ORBIT, SUBSYSTEM, subsystemColor, TEMP_GRADIENT, TEMP_MAX, TEMP_MIN, tempColor } from '../lib/theme';
 import { useTelemetry } from '../lib/hooks';
 import { useStore } from '../store/store';
 import type { Model, ModelNode } from '../types';
@@ -24,7 +24,13 @@ function NodeBox({ node, onHover }: { node: ModelNode; onHover(id: string | null
   const select = useStore((s) => s.select);
   const shell = isShell(node.id);
   const size = toSize(node.size);
-  const edges = useMemo(() => new THREE.EdgesGeometry(new THREE.BoxGeometry(...toSize(node.size))), [node.size]);
+  const edges = useMemo(() => {
+    const box = new THREE.BoxGeometry(...toSize(node.size));
+    const geom = new THREE.EdgesGeometry(box);
+    box.dispose();
+    return geom;
+  }, [node.size]);
+  useEffect(() => () => edges.dispose(), [edges]);
 
   useFrame(({ clock }) => {
     const m = mat.current;
@@ -69,6 +75,71 @@ function NodeBox({ node, onHover }: { node: ModelNode; onHover(id: string | null
   );
 }
 
+const SONAR_MOUNT_ANGLES_RAD = [(35 * Math.PI) / 180, 0, (-35 * Math.PI) / 180];
+const SONAR_CONE_LEN_M = 0.52;
+const SONAR_DEAD_ZONE_M = 0.22;
+const SONAR_HALF_FOV_RAD = (15 * Math.PI) / 180;
+
+/** Subtle translucent ultrasonic FOV cones (3x 30 deg) + 22 cm dead-zone ring. */
+function SensorFovCones() {
+  const resources = useMemo(() => {
+    const coneRadius = SONAR_CONE_LEN_M * Math.tan(SONAR_HALF_FOV_RAD);
+    const coneGeom = new THREE.ConeGeometry(coneRadius, SONAR_CONE_LEN_M, 24, 1, true);
+    coneGeom.translate(0, -SONAR_CONE_LEN_M / 2, 0);
+    coneGeom.rotateZ(Math.PI / 2); // Apex at origin, opening along +X (front)
+
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: SUBSYSTEM.sonar,
+      transparent: true,
+      opacity: 0.065,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    const ringGeom = new THREE.RingGeometry(SONAR_DEAD_ZONE_M - 0.003, SONAR_DEAD_ZONE_M + 0.003, 64);
+    ringGeom.rotateX(-Math.PI / 2);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: '#ffc53d',
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+
+    return { coneGeom, coneMat, ringGeom, ringMat };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      resources.coneGeom.dispose();
+      resources.coneMat.dispose();
+      resources.ringGeom.dispose();
+      resources.ringMat.dispose();
+    };
+  }, [resources]);
+
+  return (
+    <group>
+      {SONAR_MOUNT_ANGLES_RAD.map((ang, idx) => (
+        <mesh
+          key={idx}
+          geometry={resources.coneGeom}
+          material={resources.coneMat}
+          rotation={[0, ang, 0]}
+          raycast={() => null}
+        />
+      ))}
+      <mesh
+        geometry={resources.ringGeom}
+        material={resources.ringMat}
+        position={[0, -0.08, 0]}
+        raycast={() => null}
+      />
+    </group>
+  );
+}
+
 function Scene({ model, onHover }: { model: Model; onHover(id: string | null): void }) {
   const sun = useRef<THREE.DirectionalLight>(null);
   const eclipse = useTelemetry(1000).tUs / 1e6;
@@ -109,6 +180,7 @@ function Scene({ model, onHover }: { model: Model; onHover(id: string | null): v
         <sphereGeometry args={[0.032, 20, 20]} />
         <meshBasicMaterial color={sunColor} transparent opacity={dark ? 0.05 : 0.2} />
       </mesh>
+      <SensorFovCones />
       <gridHelper args={[1.4, 28, '#1b2a44', '#121d31']} position={[0, -0.25, 0]} />
       <OrbitControls enablePan={false} minDistance={0.4} maxDistance={2} target={[0, 0.02, 0]} />
     </>

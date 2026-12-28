@@ -70,7 +70,6 @@ TM_APIDS: tuple[tuple[str, int], ...] = (
     ("PROBE", 0x270),
 )
 
-# 0x287 is left unallocated/reserved for potential future Phase 3 extensions.
 TC_APIDS: tuple[tuple[str, int], ...] = (
     ("SET_LOAD", 0x280),
     ("HEARTBEAT", 0x281),
@@ -79,6 +78,7 @@ TC_APIDS: tuple[tuple[str, int], ...] = (
     ("FAULT_INJECT", 0x284),
     ("PROBE_ARM", 0x285),
     ("SET_INJECT_MODE", 0x286),
+    ("LIDAR_SECTORS", 0x287),
 )
 
 SEVERITIES: tuple[tuple[str, int], ...] = (
@@ -663,7 +663,7 @@ def build_codes_vh() -> str:
     for name, val in TM_APIDS:
         L.append(f"localparam [10:0] ZV_APID_TM_{name:<7} = 11'h{val:03X};")
     L.append("")
-    L.append("// TC APIDs (host -> FPGA, fpga/CONTRACTS.md; 0x287 reserved)")
+    L.append("// TC APIDs (host -> FPGA, fpga/CONTRACTS.md)")
     for name, val in TC_APIDS:
         L.append(f"localparam [10:0] ZV_APID_TC_{name:<15} = 11'h{val:03X};")
     L.append("")
@@ -758,7 +758,7 @@ def build_codes_py() -> str:
         L.append(f'    0x{val:03X}: "{name}",')
     L.append("}")
     L.append("")
-    L.append("# TC APIDs (host -> FPGA, fpga/CONTRACTS.md; 0x287 reserved)")
+    L.append("# TC APIDs (host -> FPGA, fpga/CONTRACTS.md)")
     for name, val in TC_APIDS:
         L.append(f"APID_TC_{name}: int = 0x{val:03X}")
     L.append("TC_APID_NAMES: dict[int, str] = {")

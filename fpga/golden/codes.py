@@ -52,7 +52,7 @@ TM_APID_NAMES: dict[int, str] = {
     0x270: "PROBE",
 }
 
-# TC APIDs (host -> FPGA, fpga/CONTRACTS.md; 0x287 reserved)
+# TC APIDs (host -> FPGA, fpga/CONTRACTS.md)
 APID_TC_SET_LOAD: int = 0x280
 APID_TC_HEARTBEAT: int = 0x281
 APID_TC_MODE_RECOVER: int = 0x282
@@ -60,6 +60,7 @@ APID_TC_INJECT_SAMPLE: int = 0x283
 APID_TC_FAULT_INJECT: int = 0x284
 APID_TC_PROBE_ARM: int = 0x285
 APID_TC_SET_INJECT_MODE: int = 0x286
+APID_TC_LIDAR_SECTORS: int = 0x287
 TC_APID_NAMES: dict[int, str] = {
     0x280: "SET_LOAD",
     0x281: "HEARTBEAT",
@@ -68,6 +69,7 @@ TC_APID_NAMES: dict[int, str] = {
     0x284: "FAULT_INJECT",
     0x285: "PROBE_ARM",
     0x286: "SET_INJECT_MODE",
+    0x287: "LIDAR_SECTORS",
 }
 
 # Event severity codes (0x220 EVENT, u8)

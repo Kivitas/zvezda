@@ -1,4 +1,12 @@
-import type { DataSource, Envelope, FpgaUtilization, VcdData } from '../types';
+import type {
+  DataSource,
+  Envelope,
+  FpgaUtilization,
+  FusionFaultRequest,
+  FusionFaultResponse,
+  FusionSnapshot,
+  VcdData,
+} from '../types';
 
 async function req<T>(path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
   const res = await fetch(path, {
@@ -71,3 +79,13 @@ export function fetchFpgaVcd(): Promise<VcdData> {
 export function fetchFpgaUtilization(): Promise<FpgaUtilization> {
   return req<FpgaUtilization>('/api/fpga/utilization');
 }
+
+export function fetchFusion(step = 1): Promise<FusionSnapshot> {
+  const clamped = Math.max(0, Math.min(20, Math.round(step)));
+  return req<FusionSnapshot>(`/api/fusion?step=${clamped}`);
+}
+
+export function postFusionFault(body: FusionFaultRequest): Promise<FusionFaultResponse> {
+  return req<FusionFaultResponse>('/api/fusion/fault', body);
+}
+

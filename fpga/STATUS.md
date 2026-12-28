@@ -10,9 +10,10 @@ Stage 4 (FPGA avionics box) is complete and verified in simulation (Icarus Veril
 | Supervisor (`supervisor.v`) + config/code generator (`tools/gen_fpga_config.py`) | yes | yes | 3/3 Icarus cocotb pass (`test_supervisor`) + 7/7 config gen tests pass | `supervisor.sby` (`abc pdr` prove + 5 covers: F1, F2, F3, ZV-FDIR-003): **PASS** |
 | Peripherals: `i2c_master`, `logic_probe` | yes | yes | 2/2 Icarus cocotb pass (`test_i2c`, `test_logic_probe`) | — (`i2c_master` live polling is a bring-up stub in `zvezda_avionics.v`) |
 | Integration: `zvezda_avionics`, iCEBreaker `top.v` + `.pcf`, `fpga/Makefile`, `utilization_report.py`, ground decoder (`core/zvezda/fpga/`) | yes | yes | `make -C fpga sim` (82/82 Icarus pass) + `make -C fpga sim-verilator` (**1056 B, 42 TM pkts byte-exact** vs golden & Icarus) + 40/40 ground tests pass | — |
+| Stage 5 fusion: `fusion_vote.v` + TC `0x287 LIDAR_SECTORS` (standalone per ADR-0005) | yes (not in iCE40 top) | yes (`golden/fusion_vote.py`) | 15/15 Stage 5 tests pass (`test_fusion_vote.py` cocotb Icarus default/custom/4-sector + standalone synth `628 SB_LUT4`, `59 FFs`, `231 SB_CARRY`) | — (`verilator --lint-only -Wall` clean) |
 
 ## Key Verification & Resource Highlights
-- **Lint (`make -C fpga lint`):** `verilator --lint-only -Wall` exits `0` with zero warnings across `zvezda_avionics.v` and submodules.
+- **Lint (`make -C fpga lint`):** `verilator --lint-only -Wall` exits `0` with zero warnings across `zvezda_avionics.v` (and submodules) plus standalone `fusion_vote.v`.
 - **Bit-exact replay-injection:** 19-TC replay scenario (`SET_INJECT_MODE`, `HEARTBEAT`, `PROBE_ARM`, `SET_LOAD`, nominal telemetry, `FAULT_INJECT` on TMR & dup_compare, bad-CRC drop, red-limit breach → `SAFE`) produces **100% byte-identical CCSDS TM output** (1,056 bytes, 42 packets) across `golden.avionics`, Icarus Verilog 12.0, and Verilator 5.020.
 - **Note on cocotb + Verilator 5.020:** All `cocotb 2.x` releases (`2.0.0`–`2.1.0`) call `VerilatedVpi::clearEvalNeeded` / `doInertialPuts` / `evalNeeded`, absent in Ubuntu 24.04's Verilator 5.020. Per-module cocotb runs use Icarus 12.0 (`SIM=icarus`); Verilator 5.020 is verified via the native C++ replay harness (`fpga/tb/verilator_replay_tb.cpp`, target `make -C fpga sim-verilator`).
 - **Scope & current bring-up limitations:**
@@ -23,7 +24,8 @@ Stage 4 (FPGA avionics box) is complete and verified in simulation (Icarus Veril
   - Timing: **Fmax = 10.60 MHz** vs `12.0 MHz` target (`timing_met: false`; default `pnr` enforces timing, `ALLOW_TIMING_FAIL=1` used only for ADR-0005 exploration)
   - Hardware defaults: `FAULT_INJECT_EN=0` on `boards/icebreaker/top.v`, `HB_TIMEOUT_TICKS=11` (`(5.0 s, 5.5 s]` watchdog guarantee with free-running 500 ms divider), 200 ms LED pulse stretcher for SEU mismatches
   - TMR preservation: **48 / 48** triplicated supervisor state FFs preserved (`A=16, B=16, C=16`)
-  - **ADR-0005 status:** `97.0%` LCs (`> 70%` / `3,696 LC` threshold), `10.60 MHz < 12.0 MHz` target → **ECP5 fallback recommended** (`ecp5_fallback_recommended: true`; move to ULX3S / ECP5 when deploying full avionics with Stage 5 `fusion_vote`).
+  - **ADR-0005 status:** `97.0%` LCs (`> 70%` / `3,696 LC` threshold), `10.60 MHz < 12.0 MHz` target → **ECP5 fallback recommended** (`ecp5_fallback_recommended: true`; move to ULX3S / ECP5 when deploying full avionics with Stage 5 `fusion_vote.v` and TC `0x287 LIDAR_SECTORS`).
+  - **Stage 5 `fusion_vote.v` (standalone per ADR-0005):** Not instantiated in `zvezda_avionics.v` iCE40UP5K build. Standalone `yosys synth_ice40 -top fusion_vote` reports `628 SB_LUT4`, `59 FFs` (`7 SB_DFFESR + 51 SB_DFFESS + 1 SB_DFFSR`), `231 SB_CARRY`. Pairs with host-to-FPGA TC `0x287 LIDAR_SECTORS` (`left_mm, front_mm, right_mm, valid_mask`; `0xFFFF` = invalid sector).
 - **SEU waveform:** `recordings/fpga_seu_masking.vcd` records injected `fi_tmr_a` masking and `dup_mismatch` detection.
 - **Traceability:** `ZV-FDIR-003` covers the 16-bit `supervisor.u_tmr_state` register (plus `cusum` `dup_compare`) → **35/35** requirements covered in `docs/traceability.md`.
 

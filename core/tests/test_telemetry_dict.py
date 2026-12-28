@@ -60,7 +60,8 @@ def test_telemetry_dict_contains_key_sections_apids_units_and_limits() -> None:
     for section in (
         "## Source Inputs (SHA-256)",
         "## 1. Host & Protobuf Space Packet APIDs",
-        "## 2. FPGA Fixed-Layout UART CCSDS TM/TC APIDs (0x210–0x286)",
+        "## 2. FPGA Fixed-Layout UART CCSDS TM/TC APIDs (0x210–0x287)",
+        "### FPGA TM & TC Packet Table (0x210–0x287)",
         "## 3. Thermal & Power Channel Dictionary",
         "### 3.1 Spacecraft Orbit Configuration",
         "### 3.2 Lab Bench Rig Configuration",
@@ -106,7 +107,7 @@ def test_telemetry_dict_contains_key_sections_apids_units_and_limits() -> None:
     ):
         assert token in text
 
-    # FPGA TM/TC APIDs 0x210..0x286 & fixed-point units/formats
+    # FPGA TM/TC APIDs 0x210..0x287 & fixed-point units/formats
     for token in (
         "`0x210`",
         "`0x211`",
@@ -124,6 +125,7 @@ def test_telemetry_dict_contains_key_sections_apids_units_and_limits() -> None:
         "`0x284`",
         "`0x285`",
         "`0x286`",
+        "`0x287`",
         "1/128 °C",
         "1 mW",
         "1 µs",

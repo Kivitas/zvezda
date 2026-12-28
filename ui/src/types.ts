@@ -188,3 +188,178 @@ export interface FpgaUtilization {
   dsp?: FpgaResourceCount;
   spram?: FpgaResourceCount;
 }
+
+/** Stage 5 perception sensors & occupancy-grid fusion (core/zvezda/fusion/models.py & grid.py). */
+export interface SonarMount {
+  channel: number;
+  name: string;
+  angle_rad: number;
+  angle_deg: number;
+  fov_rad: number;
+  fov_deg: number;
+  min_range_m: number;
+  max_range_m: number;
+}
+
+export interface SonarReading {
+  t_aligned_us: number;
+  channel: number;
+  mount_angle_rad: number;
+  mount_angle_deg: number;
+  fov_rad: number;
+  fov_deg: number;
+  range_m: number | null;
+  raw_echo_us: number;
+  valid: boolean;
+  in_dead_zone: boolean;
+  is_ghost: boolean;
+  ghost_range_m: number | null;
+  stuck_fault: boolean;
+  ringdown_m: number;
+  module: string;
+  name?: string;
+  isolated?: boolean;
+  stuck_count?: number;
+  recovery_good_count?: number;
+  fault_injected?: boolean;
+}
+
+export interface LidarScan {
+  t_aligned_us: number;
+  module: string;
+  beam_count: number;
+  dropout_count: number;
+  dropout_angles_rad: number[];
+  max_range_m: number;
+  sector_mins_mm: {
+    left: number;
+    front: number;
+    right: number;
+  };
+  /** Optional bitmask [2:0] = {right, front, left} matching FPGA APID 0x287. */
+  sector_valid_mask?: number;
+  /** Each entry is [x_m, y_m, range_m, intensity]. */
+  points: [number, number, number, number][];
+}
+
+export interface RadarTarget {
+  target_id: number;
+  x_m: number;
+  y_m: number;
+  speed_mps: number;
+  snr_db: number;
+}
+
+export interface RadarFrame {
+  t_aligned_us: number;
+  module: string;
+  max_targets: number;
+  max_range_m: number;
+  fov_deg: number;
+  targets: RadarTarget[];
+}
+
+export interface ThermalIrFrame {
+  t_aligned_us: number;
+  module: string;
+  width: number;
+  height: number;
+  refresh_hz: number;
+  accuracy_c: number;
+  assumed_emissivity: number;
+  min_c: number;
+  max_c: number;
+  temps_c: number[][];
+  true_temps_c?: number[][];
+  emissivity_map?: number[][];
+}
+
+export interface FusionGridStats {
+  max_disagreement: number;
+  mean_confidence: number;
+  blind_spot_cells: number;
+  dead_zone_cells: number;
+  dropout_cells: number;
+  occupied_cells: number;
+  free_cells: number;
+}
+
+export interface FusionGrid {
+  size: number;
+  extent_m: number;
+  resolution_m: number;
+  origin_m: [number, number];
+  sonar_dead_zone_m: number;
+  isolated_sonar_channels: number[];
+  fused: number[][];
+  sensors: {
+    lidar: number[][];
+    sonar: number[][];
+    radar: number[][];
+  };
+  confidence: number[][];
+  disagreement: number[][];
+  blind_spots: number[][];
+  stats: FusionGridStats;
+}
+
+export interface SceneObstacle {
+  id: string;
+  label: string;
+  shape: 'box' | 'cylinder';
+  pos: [number, number, number];
+  size: [number, number, number];
+  yaw_rad: number;
+  velocity: [number, number, number];
+  lidar_reflectivity: number;
+  acoustic_reflectivity: number;
+  emissivity: number;
+  temp_c: number;
+}
+
+export interface FusionMetrics {
+  max_disagreement: number;
+  mean_confidence: number;
+  blind_spot_cells: number;
+  dead_zone_cells: number;
+  dropout_cells: number;
+  occupied_cells: number;
+  free_cells: number;
+  stuck_n: number;
+  re_enable_n: number;
+  isolated_count: number;
+  lidar_dropouts: number;
+  radar_target_count: number;
+  sonar_slot_period_ms: number;
+}
+
+export interface FusionSnapshot {
+  t_aligned_us: number;
+  mode: Mode;
+  isolated_channels: string[];
+  grid: FusionGrid;
+  sonar: SonarReading[];
+  sonar_mounts: SonarMount[];
+  lidar: LidarScan;
+  radar: RadarFrame;
+  thermal_ir: ThermalIrFrame;
+  scene_obstacles: SceneObstacle[];
+  events: Envelope[];
+  mode_history: Envelope[];
+  metrics: FusionMetrics;
+}
+
+export interface FusionFaultRequest {
+  channel: number;
+  stuck_m?: number | null;
+  action?: 'inject' | 'clear';
+}
+
+export interface FusionFaultResponse {
+  action: 'inject' | 'clear';
+  channel: number;
+  stuck_m: number | null;
+  emitted_events: Envelope[];
+  snapshot: FusionSnapshot;
+}
+

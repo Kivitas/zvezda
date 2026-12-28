@@ -4,16 +4,18 @@ import { MockSim } from './mock';
 import { useStore } from './store/store';
 import { FaultLab } from './components/FaultLab';
 import { ForecastPanel } from './components/Forecast';
+import { FusionView } from './components/FusionView';
 import { Header } from './components/Header';
 import { HilPanel } from './components/Hil';
 import { IncidentsPanel } from './components/Incidents';
 import { ModeStrip } from './components/ModeStrip';
 import { Panel } from './components/Panel';
+import { SensorScopes } from './components/SensorScopes';
 import { TelecommandPanel } from './components/Telecommand';
 import { TelemetryPanel } from './components/Telemetry';
 import { TimelinePanel } from './components/Timeline';
 import { VcdViewer } from './components/VcdViewer';
-import type { DataSource, Model } from './types';
+import type { DataSource, FusionSnapshot, Model } from './types';
 
 const Twin3D = lazy(() => import('./components/Twin3D'));
 
@@ -25,6 +27,23 @@ async function pickSource(): Promise<DataSource> {
     // unreachable backend: fall through to the mock
   }
   return new MockSim();
+}
+
+function FusionSection() {
+  const [fusionSnapshot, setFusionSnapshot] = useState<FusionSnapshot | null>(null);
+  return (
+    <div
+      style={{
+        padding: '0 8px 8px',
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(460px, 1fr))',
+        gap: '8px',
+      }}
+    >
+      <FusionView snapshot={fusionSnapshot} onSnapshot={setFusionSnapshot} />
+      <SensorScopes snapshot={fusionSnapshot} />
+    </div>
+  );
 }
 
 export function App() {
@@ -99,6 +118,7 @@ export function App() {
           </div>
         </main>
       </div>
+      <FusionSection />
       <div style={{ padding: '0 8px 8px' }}>
         <VcdViewer />
       </div>

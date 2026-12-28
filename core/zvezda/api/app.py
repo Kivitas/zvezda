@@ -16,20 +16,27 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
+import threading
 from collections.abc import AsyncIterator, Mapping
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from zvezda.anomaly import SHORT_WARMUP_PRESET
 from zvezda.fpga.vcd import parse_vcd
+from zvezda.fusion import FusionStage
 from zvezda.messages import TcReport
 from zvezda.sim.plant import FAULT_NAMES, REPO_ROOT, SPACECRAFT_YAML
 from zvezda.sim.runner import make_runner
+from zvezda.sim.scenario import load_scenario
 from zvezda.twin import PowerModel, ThermalNetwork
 
 
@@ -59,6 +66,23 @@ class TcBody(BaseModel):
     command: str
     args: dict[str, Any] = Field(default_factory=dict)
     step: str = "execute"
+
+
+class FusionFaultBody(BaseModel):
+    channel: int = Field(ge=0, le=2)
+    stuck_m: float | None = Field(default=None, allow_inf_nan=False, ge=0.0, le=4.0)
+    action: str = "inject"
+
+
+def _sanitize_json(value: Any) -> Any:
+    """Replace non-finite floats with strings so JSON error responses stay valid."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _sanitize_json(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_json(v) for v in value]
+    return value
 
 
 def _tc_result(tc_id: int, envs: list[Any]) -> dict[str, Any]:
@@ -100,7 +124,16 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
         await runner.stop_background()
 
     app = FastAPI(title="ZVEZDA Mission Control API", version="0.1", lifespan=lifespan)
+    fusion_stage = FusionStage(seed=42)
+    fusion_lock = threading.Lock()
     app.state.runner = runner
+    app.state.fusion = fusion_stage
+    app.state.fusion_lock = fusion_lock
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(_request: Any, exc: RequestValidationError) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(_sanitize_json(exc.errors()))})
+
     app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                        allow_methods=["*"], allow_headers=["*"])
 
@@ -119,13 +152,22 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
 
     @app.get("/api/scenarios")
     def scenarios() -> list[dict[str, Any]]:
-        return [s.summary() for s in runner.scenarios()]
+        return [s.summary() for s in runner.scenarios() if s.kind == "thermal"]
 
     @app.post("/api/scenarios/{scenario_id}/run")
     def run_scenario(scenario_id: str, body: RunBody | None = None) -> dict[str, Any]:
         body = body or RunBody()
         if live:
             raise HTTPException(409, f"scenarios are SIM only (source is {source!r})")
+        try:
+            sc = load_scenario(scenario_id)
+        except KeyError as exc:
+            raise HTTPException(404, f"unknown scenario {scenario_id!r}") from exc
+        if sc.kind != "thermal":
+            raise HTTPException(
+                409,
+                "Perception-only scenario; run via GET /api/fusion and POST /api/fusion/fault",
+            )
         try:
             run_id = runner.start(scenario_id, seed=body.seed, speed=body.speed)
         except KeyError as exc:
@@ -300,6 +342,36 @@ def create_app(*, autostart: str | None = "nominal", anomaly_preset: Mapping[str
         if "SB_LUT4" in data:
             out["sb_lut4"] = int(data["SB_LUT4"])
         return out
+
+    @app.get("/api/fusion")
+    def get_fusion(step: int = Query(1, ge=0, le=20)) -> dict[str, Any]:
+        with fusion_lock:
+            for _ in range(step):
+                fusion_stage.step()
+            return fusion_stage.snapshot().to_dict()
+
+    @app.post("/api/fusion/fault")
+    def fusion_fault(body: FusionFaultBody) -> dict[str, Any]:
+        if body.action not in ("inject", "clear"):
+            raise HTTPException(400, "action must be 'inject' or 'clear'")
+        with fusion_lock:
+            try:
+                if body.action == "inject":
+                    emitted = fusion_stage.inject_sonar_fault(body.channel, body.stuck_m)
+                    actual_stuck_m = fusion_stage.sonar.stuck_value(body.channel)
+                else:
+                    emitted = fusion_stage.clear_sonar_fault(body.channel)
+                    actual_stuck_m = None
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from exc
+            snap_dict = fusion_stage.snapshot().to_dict()
+        return {
+            "action": body.action,
+            "channel": body.channel,
+            "stuck_m": actual_stuck_m,
+            "emitted_events": [e.to_dict() for e in emitted],
+            "snapshot": snap_dict,
+        }
 
     @app.websocket("/ws/telemetry")
     async def telemetry(ws: WebSocket) -> None:

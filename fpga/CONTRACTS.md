@@ -100,6 +100,7 @@ Mode codes: 0 BOOT, 1 NOMINAL, 2 DEGRADED, 3 SAFE, 4 SURVIVAL (same order as `zv
 | 0x284 | FAULT_INJECT | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (requires `FAULT_INJECT_EN=1` and `arm_switch=1`; otherwise rejected with `TC_ACK` status 2) |
 | 0x285 | PROBE_ARM | `u16 trigger_mask, u16 pre_samples` |
 | 0x286 | SET_INJECT_MODE | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE; entering mode clears `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`) |
+| 0x287 | LIDAR_SECTORS | `u16 left_mm, u16 front_mm, u16 right_mm, u8 valid_mask` (unsigned 1 mm LSB; `valid_mask` bits `[2:0]` = `{right, front, left}`; `0xFFFF` = invalid; feeds `fusion_vote` on ECP5 target per ADR-0005) |
 
 A TC with a bad CRC is dropped and counted (`rx_crc_errors`); a well-formed TC that fails a check gets
 TC_ACK status 2. Event codes: reuse the names in `zvezda.fdir` (map in `golden/codes.py`, mirrored in
@@ -141,3 +142,23 @@ Icarus, and Verilator. Live asynchronous inputs are not expected to be bit-exact
   `SUP_TICK_DIV_MS(500)`, `HB_TIMEOUT_TICKS(11)` (guaranteeing `> 5.0 s` heartbeat timeout without
   starving the shared tick divider), and `CUSUM_G_W(17)`. Hardware requires an external 10 kΩ
   pull-down resistor on `arm_switch` and external 2.2–4.7 kΩ pull-ups on `i2c_scl`/`i2c_sda`.
+
+## Stage 5: Fusion voter (`fusion_vote.v`, standalone per ADR-0005)
+
+Per ADR-0005 (`docs/adr/0005-ice40-start-ecp5-fallback.md`), `fusion_vote.v` is **not** instantiated
+in the iCE40UP5K `zvezda_avionics.v` top because `fpga/reports/utilization.json` already reports
+**5,121 / 5,280 LCs (97.0%)** and **10.60 MHz < 12.0 MHz** (`ecp5_fallback_recommended: true`).
+Instead, `fpga/rtl/fusion_vote.v` is standalone-verified against `fpga/golden/fusion_vote.py`
+(cocotb on Icarus, `verilator --lint-only -Wall`, and `yosys synth_ice40` stat) and ready for the
+ULX3S/ECP5 migration alongside TC `0x287 LIDAR_SECTORS`.
+
+- **Parameters:** `N_SECTORS = 3`, `DISAGREE_THRESH_MM = 16'd300` (30 cm), `PROX_WARN_MM = 16'd500` (50 cm), `INVALID_MM = 16'hFFFF`.
+- **Sector packing:** sector `s` occupies `[16*s +: 16]` (default `[left=0, front=1, right=2]`).
+- **Active qualifiers (`*_valid` authoritative):** `sonar_ok = sonar_valid & ~sonar_isolated`, `lidar_ok = lidar_valid`, `radar_ok = radar_valid`.
+- **Behaviour (1-cycle registered latency, `out_valid <= in_valid`):**
+  - `fused_mm[16*s +: 16]`: minimum unsigned 16-bit mm range across active non-isolated sensors (`INVALID_MM` if none).
+  - `disagree[s]`: high iff `sonar_ok[s] && lidar_ok[s] && (|sonar_mm[s] - lidar_mm[s]| > DISAGREE_THRESH_MM)` (radar serves as range/proximity fallback and does not raise `disagree`; isolating sonar clears `disagree[s]` and raises `degraded`).
+  - `prox_warn[s]`: high iff sector is not blind, `fused_mm[s] != INVALID_MM`, and `fused_mm[s] < PROX_WARN_MM`.
+  - `degraded`: `|sonar_isolated`.
+  - `blind[s]`: high iff no active non-isolated sensor sees sector `s`.
+  - On `rst=1`: `out_valid=0`, `fused_mm={N_SECTORS{INVALID_MM}}`, `disagree=0`, `prox_warn=0`, `degraded=0`, `blind={N_SECTORS{1'b1}}`. When `in_valid=0`, `out_valid` clears and registered data outputs hold.

@@ -179,7 +179,7 @@ def test_codes_match_contracts_and_proto() -> None:
         assert golden_codes.MODE_NAMES[idx] == mode.value
         assert re.search(rf"MODE_{mode.value}\s*=\s*{idx + golden_codes.MODE_PROTO_OFFSET};", proto_text)
 
-    # Contract TM/TC APIDs (0x210..0x286).
+    # Contract TM/TC APIDs (0x210..0x287).
     expected_tm = {
         "THERMAL": 0x210,
         "POWER": 0x211,
@@ -199,6 +199,7 @@ def test_codes_match_contracts_and_proto() -> None:
         "FAULT_INJECT": 0x284,
         "PROBE_ARM": 0x285,
         "SET_INJECT_MODE": 0x286,
+        "LIDAR_SECTORS": 0x287,
     }
     for name, apid in expected_tm.items():
         assert getattr(golden_codes, f"APID_TM_{name}") == apid

@@ -32,6 +32,7 @@ from .plant import FAULT_NAMES, REPO_ROOT
 
 SCENARIO_DIR = REPO_ROOT / "scenarios"
 ACTIONS = ("inject", "clear", "set_load", "tc")
+SCENARIO_KINDS = ("thermal", "fusion")
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ class Scenario:
     ground_truth: tuple[dict[str, Any], ...] = ()
     seed: int = 1
     path: str = ""
+    kind: str = "thermal"
 
     def summary(self) -> dict[str, Any]:
         """``GET /api/scenarios`` entry."""
@@ -87,13 +89,18 @@ class Scenario:
                 raise ValueError(f"{sid}: event {i}: tc needs command")
             events.append(ScenarioEvent(t, action, e))
         events.sort(key=lambda ev: ev.t_s)
+        kind = str(d.get("kind", "thermal"))
+        if kind not in SCENARIO_KINDS:
+            raise ValueError(f"{sid}: unknown kind {kind!r} (one of {SCENARIO_KINDS})")
+        if kind == "fusion" and events:
+            raise ValueError(f"{sid}: perception-only fusion scenarios cannot define thermal Plant events")
         duration = float(d.get("duration_s", 600.0))
         if duration <= 0:
             raise ValueError(f"{sid}: duration_s must be > 0")
         return Scenario(id=sid, name=str(d.get("name", sid)), description=str(d.get("description", "")).strip(),
                         duration_s=duration, events=tuple(events),
                         ground_truth=tuple(dict(g) for g in d.get("ground_truth") or []),
-                        seed=int(d.get("seed", 1)), path=path)
+                        seed=int(d.get("seed", 1)), path=path, kind=kind)
 
 
 def load_scenario(ref: str | Path, directory: str | Path = SCENARIO_DIR) -> Scenario:
@@ -108,7 +115,9 @@ def load_scenario(ref: str | Path, directory: str | Path = SCENARIO_DIR) -> Scen
     return Scenario.from_dict(d, default_id=p.stem, path=str(p))
 
 
-def list_scenarios(directory: str | Path = SCENARIO_DIR) -> list[Scenario]:
-    """All scenarios in a directory, sorted with ``nominal`` first, then by id."""
+def list_scenarios(directory: str | Path = SCENARIO_DIR, *, kind: str | None = "thermal") -> list[Scenario]:
+    """Scenarios in a directory (thermal by default; pass ``kind=None`` for all), ``nominal`` first."""
     out = [load_scenario(p, directory) for p in sorted(Path(directory).glob("*.yaml"))]
+    if kind is not None:
+        out = [s for s in out if s.kind == kind]
     return sorted(out, key=lambda s: (s.id != "nominal", s.id))

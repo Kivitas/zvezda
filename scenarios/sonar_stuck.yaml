@@ -1,0 +1,30 @@
+id: sonar_stuck
+kind: fusion
+name: Sonar stuck-at fault (Stage 5)
+description: >
+  Stage 5 perception & fusion demo (perception-only; run via GET /api/fusion and
+  POST /api/fusion/fault, not the thermal Plant runner). A stuck-at fault is
+  injected on JSN-SR04T front ultrasonic channel 1 (0.45 m while LiDAR and LD2450
+  see free space). L0 flags PLAUS_STUCK after 5 identical samples, L1 isolates
+  sonar.1 and transitions NOMINAL -> DEGRADED while excluding sonar.1 from the 2D
+  occupancy grid so cross-sensor disagreement drops back down. Clearing the fault
+  and receiving 5 valid changing samples triggers FDIR_RECOVER and returns to NOMINAL.
+duration_s: 30
+seed: 42
+events: []
+ground_truth:
+  - {fault: sonar_stuck, target: sonar.1, stuck_m: 0.45, unit: m, t_s: 2, clear_t_s: 12}
+fusion_demo:
+  endpoint: /api/fusion
+  fault_endpoint: /api/fusion/fault
+  channel: 1
+  stuck_m: 0.45
+  stuck_n: 5
+  re_enable_n: 5
+  expected_sequence:
+    - PLAUS_STUCK (L0, sonar.1)
+    - FDIR_ISOLATE (L1, sonar.1)
+    - ModeChange (NOMINAL -> DEGRADED)
+    - OccupancyGrid2D exclusion (disagreement drops)
+    - FDIR_RECOVER (L1, sonar.1 after fault clear + 5 good samples)
+    - ModeChange (DEGRADED -> NOMINAL)

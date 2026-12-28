@@ -83,6 +83,7 @@ _FPGA_APID_UNITS: dict[int, str] = {
     0x284: "target enum (0..3); bit index uint8",
     0x285: "trigger_mask uint16; pre_samples count",
     0x286: "on: bool uint8 (0/1)",
+    0x287: "left_mm/front_mm/right_mm: 1 mm (uint16, 0xFFFF invalid); valid_mask: bits [2:0] {right, front, left}",
 }
 
 
@@ -459,6 +460,11 @@ def build(
         vals_str = ", ".join(f"`{k}={v}`" for k, v in evals)
         lines.append(f"| `enum {ename}` | {vals_str} | Protobuf enum | — |")
 
+    fpga_apid_range = (
+        f"0x{min(r.apid for r in fpga_apids):03X}–0x{max(r.apid for r in fpga_apids):03X}"
+        if fpga_apids
+        else "none"
+    )
     lines += [
         "",
         "**Protocol & APID Interop Warnings:**",
@@ -476,7 +482,7 @@ def build(
             "`0x221 MODE`, `0x230 HK`, `0x240 TC_ACK`). Future per-node mappings must skip `0x200–0x2FF`."
         ),
         "",
-        "## 2. FPGA Fixed-Layout UART CCSDS TM/TC APIDs (0x210–0x286)",
+        f"## 2. FPGA Fixed-Layout UART CCSDS TM/TC APIDs ({fpga_apid_range})",
         "",
         (
             "Parsed from `fpga/CONTRACTS.md` (UART 115200 8N1 default, big-endian network byte order; "
@@ -500,7 +506,7 @@ def build(
 
     lines += [
         "",
-        "### FPGA TM & TC Packet Table (0x210–0x286)",
+        f"### FPGA TM & TC Packet Table ({fpga_apid_range})",
         "",
         "| APID | Direction | Name | Payload Layout (big-endian) | Units / Q-format / LSB |",
         "|---|---|---|---|---|",

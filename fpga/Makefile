@@ -66,6 +66,8 @@ $(BUILD_DIR):
 lint:
 	$(VERILATOR) --lint-only -Wall -I$(RTL_DIR) -y $(RTL_DIR) \
 		--top-module zvezda_avionics $(RTL_DIR)/zvezda_avionics.v
+	$(VERILATOR) --lint-only -Wall -I$(RTL_DIR) -y $(RTL_DIR) \
+		--top-module fusion_vote $(RTL_DIR)/fusion_vote.v
 
 sim:
 	SIM=icarus $(PYTHON) -m pytest -v $(TB_DIR)
