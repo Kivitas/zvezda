@@ -90,12 +90,18 @@ The ESP32 must be powered independently of the host (JP1 fitted, **USB unplugged
       `FDIR_OVERCURRENT`. Record it if one appears.
 
 ## 10. Calibration run
-`docs/calibration.md` and a calibration command did not exist when this was written; follow them if they
-do now.
+Full procedure and the meaning of each fitted parameter: `docs/calibration.md`.
 
-- [ ] Note room temperature and drafts; keep the rig still and uncovered.
-- [ ] Restart the ground segment so a fresh recording starts (it writes `recordings/tmp/<run_id>.mcap`
-      unless `ZVEZDA_RECORD=0`).
-- [ ] 15 min baseline, heater off; 40 min at 5 W; 40 min cooling. Repeat once at 2.5 W for validation.
-- [ ] Stop the run cleanly and copy the MCAP somewhere permanent with a note of supply voltage,
-      resistance, probe positions and offsets.
+- [ ] Note room temperature and drafts; keep the rig still and uncovered. Start from a cold soak
+      (heater off for at least 1 h, every probe within 0.3 C of room).
+- [ ] Start the ground segment with `ZVEZDA_SOURCE=hw`, so a fresh recording starts
+      (`recordings/tmp/<run_id>.mcap`, unless `ZVEZDA_RECORD=0`).
+- [ ] Person present, ARM on. From `core/`, run the designed excitation through the ground TC path:
+      `python -m zvezda.calib run --profile ../config/calib/excitation_lab_rig.yaml --source api --url http://127.0.0.1:8000`
+      (17 commands, about 79 min, never above 5 W). Repeat once more after a new cold soak, for hold-out.
+- [ ] Fit and review: `python -m zvezda.calib fit --fit <run-1>.mcap --holdout <run-2>.mcap ...`
+      (see `docs/calibration.md` for all options). Check the report's warnings before committing the
+      overlay `config/calib/lab_rig.<label>.yaml`.
+- [ ] Copy both MCAP files somewhere permanent with a note of supply voltage, measured resistance,
+      probe positions and offsets.
+- [ ] Optional: TVAC-lite, `python -m zvezda.tvac --profile ../config/tvac/leo_default.yaml --source api --url http://127.0.0.1:8000`.
