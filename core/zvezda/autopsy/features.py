@@ -284,25 +284,70 @@ def _freeze(d: Mapping[str, list], t0: int, t1: int) -> dict[str, list]:
     return {k: [r for r in v if t0 <= r[0] <= t1] for k, v in sorted(d.items())}
 
 
+_SENSOR_PLAUS_CODES = frozenset({"PLAUS_STUCK", "PLAUS_SEQ_GAP", "PLAUS_RANGE", "PLAUS_RATE"})
+
+
 # ---------------------------------------------------------------- components
 def split_components(data: IncidentData) -> list[list[str]]:
     """Partition alarmed channels into components that one fault could plausibly explain.
 
-    Without power alarms everything is one component. With power alarms the main
-    component holds the alarmed power channels, thermal nodes in their load groups,
-    electrically coupled nodes (regulator, battery) and one-hop neighbours that alarmed
-    later in the same direction (unless an independent source on that node disagrees with
-    its probe, which points at the sensor). Remaining channels are grouped by conductive adjacency;
-    each group is a separate component (a candidate second, independent fault).
+    Channels with sensor-fault plausibility codes (``PLAUS_STUCK``, ``PLAUS_SEQ_GAP``,
+    ``PLAUS_RANGE``, ``PLAUS_RATE``) or cross-check disagreement against an independent
+    source are separated so they are not merged into a power or thermal fault component.
+    Multiple thermal channels that simultaneously disagree with independent sources in
+    the same direction (e.g. a shared ADC reference drift) stay grouped together rather
+    than shattering into isolated single-node ``probe_drift`` votes.
+
+    Without power alarms, non-sensor channels stay in one component while sensor-flagged
+    channels are split out. With power alarms, the main component holds the alarmed power
+    channels, non-sensor thermal nodes in their load groups / electrically coupled set,
+    and one-hop non-sensor neighbours that alarmed later in the same direction — except a
+    ``structure`` hub node is not pulled into ``main`` when doing so would disconnect
+    remaining co-moving non-sensor neighbours. Remaining non-sensor channels are grouped
+    by conductive adjacency.
     """
     topo = data.lib.topology
     chans = data.anomaly_channels()
+    if not chans:
+        return []
     first: dict[str, Alarm] = {}
     for a in data.alarms:
         first.setdefault(a.channel, a)
+    disagree = {x["node"] for x in cross_checks(data, chans) if not x["agree"]}
+    plaus_chans = {a.channel for a in data.alarms if a.cls == "plaus" and a.code in _SENSOR_PLAUS_CODES}
+
+    def is_sensor_flag(c: str) -> bool:
+        if first[c].cls == "power":
+            return False
+        if c in plaus_chans:
+            return True
+        node = _node_of(c)
+        return node is not None and node in disagree
+
+    def split_sensor_chans(items: list[str]) -> list[list[str]]:
+        out: list[list[str]] = []
+        by_dir: dict[str, list[str]] = defaultdict(list)
+        for c in items:
+            if c in plaus_chans:
+                out.append([c])
+            else:
+                by_dir[first[c].direction].append(c)
+        for d in sorted(by_dir):
+            out.append(by_dir[d])
+        return out
+
     power = [c for c in chans if first[c].cls == "power"]
     if not power:
-        return [chans] if chans else []
+        sensor = [c for c in chans if is_sensor_flag(c)]
+        if not sensor:
+            return [chans]
+        other = [c for c in chans if c not in sensor]
+        comps: list[list[str]] = []
+        if other:
+            comps.append(other)
+        comps.extend(split_sensor_chans(sensor))
+        return comps
+
     groups = {first[c].group for c in power}
     coupled = set(topo.electrically_coupled)
     for g in groups:
@@ -310,34 +355,48 @@ def split_components(data: IncidentData) -> list[list[str]]:
     main = list(power)
     for c in chans:
         node = _node_of(c)
-        if node is not None and node in coupled and c not in main:
+        if node is not None and node in coupled and c not in main and not is_sensor_flag(c):
             main.append(c)
     main_nodes = {n for n in map(_node_of, main) if n is not None}
-    disagree = {x["node"] for x in cross_checks(data, chans) if not x["agree"]}
+    other_chans_nodes = {
+        _node_of(c) for c in chans
+        if c not in main and first[c].cls == "thermal" and not is_sensor_flag(c)
+    }
     for c in chans:
         a = first[c]
         node = a.node
-        if c in main or node is None or a.cls != "thermal" or node in disagree:
+        if c in main or node is None or a.cls != "thermal" or is_sensor_flag(c):
             continue
+        if topo.role(node) == "structure":
+            # Do not pull the star-graph hub into main if it bridges other co-moving nodes.
+            unmerged_nbs = [
+                nb for nb in topo.neighbours.get(node, ())
+                if nb not in main_nodes and nb in other_chans_nodes
+            ]
+            if unmerged_nbs:
+                continue
         for m in sorted(topo.neighbours.get(node, ())):
             ma = first.get(f"thermal.{m}")
             if m in main_nodes and ma is not None and a.t_us >= ma.t_us and a.direction == ma.direction:
                 main.append(c)
                 break
-    comps: list[list[str]] = [main]
+    comps = [main]
     remaining = [c for c in chans if c not in main]
-    while remaining:
-        seed = remaining.pop(0)
+    rem_sensor = [c for c in remaining if is_sensor_flag(c)]
+    rem_other = [c for c in remaining if not is_sensor_flag(c)]
+    while rem_other:
+        seed = rem_other.pop(0)
         comp = [seed]
         changed = True
         while changed:
             changed = False
-            for c in list(remaining):
+            for c in list(rem_other):
                 if any(_adjacent(c, x, topo) for x in comp):
                     comp.append(c)
-                    remaining.remove(c)
+                    rem_other.remove(c)
                     changed = True
         comps.append(comp)
+    comps.extend(split_sensor_chans(rem_sensor))
     return comps
 
 

@@ -1,0 +1,60 @@
+# Held-out autopsy evaluation: synthetic single faults across all 9 library classes,
+# including near-detection-floor magnitudes and independent noise/onset jitter.
+# Clearly labelled source: synthetic (not full RC physics; complements single_plant.yaml).
+suite: single_synth
+source: synthetic
+description: >
+  Independently parameterized held-out single-fault incidents across all nine
+  signature classes (including environment transients), spanning near-floor to
+  strong magnitudes with randomized onset, sensor noise, and bias offsets.
+cases:
+  - {id: s_pl_floor, seed: 201, tier: near_floor, onset_s: 210, duration_s: 760,
+     faults: [{fault: parasitic_load, target: bus_5v, magnitude: 0.28}]}
+  - {id: s_pl_payload, seed: 202, tier: nominal, onset_s: 185, duration_s: 720,
+     faults: [{fault: parasitic_load, target: payload, magnitude: 2.2}]}
+  - {id: s_pl_3v3, seed: 203, tier: strong, onset_s: 240, duration_s: 750,
+     faults: [{fault: parasitic_load, target: bus_3v3, magnitude: 1.8}]}
+
+  - {id: s_hs_floor, seed: 204, tier: near_floor, onset_s: 195, duration_s: 780,
+     faults: [{fault: heatsink_degraded, target: payload, magnitude: 0.9}]}
+  - {id: s_hs_fpga, seed: 205, tier: nominal, onset_s: 225, duration_s: 760,
+     faults: [{fault: heatsink_degraded, target: fpga, magnitude: 5.5}]}
+  - {id: s_hs_reg, seed: 206, tier: strong, onset_s: 175, duration_s: 720,
+     faults: [{fault: heatsink_degraded, target: regulator, magnitude: 9.0}]}
+
+  - {id: s_pd_floor, seed: 207, tier: near_floor, onset_s: 190, duration_s: 800,
+     faults: [{fault: probe_drift, target: fpga, magnitude: 0.0065}]}
+  - {id: s_pd_neg, seed: 208, tier: nominal, onset_s: 220, duration_s: 760,
+     faults: [{fault: probe_drift, target: battery, magnitude: -0.04}]}
+  - {id: s_pd_strong, seed: 209, tier: strong, onset_s: 180, duration_s: 720,
+     faults: [{fault: probe_drift, target: mcu, magnitude: 0.06}]}
+
+  - {id: s_stuck_mcu, seed: 210, tier: nominal, onset_s: 205, duration_s: 760,
+     faults: [{fault: sensor_stuck, target: mcu, magnitude: 0.0}]}
+  - {id: s_stuck_radio, seed: 211, tier: nominal, onset_s: 230, duration_s: 760,
+     faults: [{fault: sensor_stuck, target: radio, magnitude: 0.0}]}
+
+  - {id: s_noise_floor, seed: 212, tier: near_floor, onset_s: 200, duration_s: 740,
+     faults: [{fault: sensor_noise_burst, target: mcu, magnitude: 3.4}]}
+  - {id: s_noise_strong, seed: 213, tier: strong, onset_s: 215, duration_s: 740,
+     faults: [{fault: sensor_noise_burst, target: fpga, magnitude: 14.0}]}
+
+  - {id: s_drop_reg, seed: 214, tier: nominal, onset_s: 195, duration_s: 720,
+     faults: [{fault: sensor_dropout, target: regulator, magnitude: 25.0}]}
+  - {id: s_drop_bat, seed: 215, tier: near_floor, onset_s: 220, duration_s: 720,
+     faults: [{fault: sensor_dropout, target: battery, magnitude: 5.0}]}
+
+  - {id: s_bat_floor, seed: 216, tier: near_floor, onset_s: 190, duration_s: 780,
+     faults: [{fault: battery_resistance_rise, target: battery, magnitude: 0.95}]}
+  - {id: s_bat_strong, seed: 217, tier: strong, onset_s: 210, duration_s: 780,
+     faults: [{fault: battery_resistance_rise, target: battery, magnitude: 6.5}]}
+
+  - {id: s_reg_floor, seed: 218, tier: near_floor, onset_s: 200, duration_s: 760,
+     faults: [{fault: regulator_efficiency_drop, target: regulator, magnitude: 0.95}]}
+  - {id: s_reg_strong, seed: 219, tier: strong, onset_s: 215, duration_s: 760,
+     faults: [{fault: regulator_efficiency_drop, target: regulator, magnitude: 8.5}]}
+
+  - {id: s_env_pos, seed: 220, tier: nominal, onset_s: 205, duration_s: 760,
+     faults: [{fault: environment, target: exterior, magnitude: 4.5}]}
+  - {id: s_env_neg, seed: 221, tier: nominal, onset_s: 225, duration_s: 760,
+     faults: [{fault: environment, target: exterior, magnitude: -3.5}]}

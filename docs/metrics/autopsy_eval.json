@@ -1,0 +1,3493 @@
+{
+  "overall": {
+    "n": 45,
+    "top1": 0.8666666666666667,
+    "top3": 0.9555555555555556,
+    "confusion": {
+      "parasitic_load": {
+        "parasitic_load": 8,
+        "heatsink_degraded": 0,
+        "probe_drift": 0,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "heatsink_degraded": {
+        "parasitic_load": 0,
+        "heatsink_degraded": 6,
+        "probe_drift": 1,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "probe_drift": {
+        "parasitic_load": 1,
+        "heatsink_degraded": 1,
+        "probe_drift": 5,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "sensor_stuck": {
+        "parasitic_load": 0,
+        "heatsink_degraded": 1,
+        "probe_drift": 0,
+        "sensor_stuck": 4,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "sensor_noise_burst": {
+        "parasitic_load": 1,
+        "heatsink_degraded": 0,
+        "probe_drift": 0,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 3,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "sensor_dropout": {
+        "parasitic_load": 0,
+        "heatsink_degraded": 0,
+        "probe_drift": 0,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 4,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "battery_resistance_rise": {
+        "parasitic_load": 0,
+        "heatsink_degraded": 1,
+        "probe_drift": 0,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 1,
+        "battery_resistance_rise": 2,
+        "regulator_efficiency_drop": 0,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "regulator_efficiency_drop": {
+        "parasitic_load": 0,
+        "heatsink_degraded": 0,
+        "probe_drift": 0,
+        "sensor_stuck": 1,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 3,
+        "environment": 0,
+        "UNKNOWN": 0
+      },
+      "environment": {
+        "parasitic_load": 0,
+        "heatsink_degraded": 0,
+        "probe_drift": 0,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 2,
+        "UNKNOWN": 0
+      },
+      "UNKNOWN": {
+        "parasitic_load": 0,
+        "heatsink_degraded": 0,
+        "probe_drift": 0,
+        "sensor_stuck": 0,
+        "sensor_noise_burst": 0,
+        "sensor_dropout": 0,
+        "battery_resistance_rise": 0,
+        "regulator_efficiency_drop": 0,
+        "environment": 4,
+        "UNKNOWN": 2
+      }
+    },
+    "calibration": [
+      {
+        "lo": 0.0,
+        "hi": 0.1,
+        "n": 364,
+        "mean_pred": 0.010717,
+        "hit_rate": 0.005495
+      },
+      {
+        "lo": 0.1,
+        "hi": 0.2,
+        "n": 17,
+        "mean_pred": 0.147394,
+        "hit_rate": 0.176471
+      },
+      {
+        "lo": 0.2,
+        "hi": 0.3,
+        "n": 13,
+        "mean_pred": 0.250151,
+        "hit_rate": 0.384615
+      },
+      {
+        "lo": 0.3,
+        "hi": 0.4,
+        "n": 13,
+        "mean_pred": 0.338448,
+        "hit_rate": 0.384615
+      },
+      {
+        "lo": 0.4,
+        "hi": 0.5,
+        "n": 14,
+        "mean_pred": 0.463071,
+        "hit_rate": 0.785714
+      },
+      {
+        "lo": 0.5,
+        "hi": 0.6,
+        "n": 3,
+        "mean_pred": 0.52202,
+        "hit_rate": 0.333333
+      },
+      {
+        "lo": 0.6,
+        "hi": 0.7,
+        "n": 4,
+        "mean_pred": 0.657945,
+        "hit_rate": 0.5
+      },
+      {
+        "lo": 0.7,
+        "hi": 0.8,
+        "n": 2,
+        "mean_pred": 0.752178,
+        "hit_rate": 1.0
+      },
+      {
+        "lo": 0.8,
+        "hi": 0.9,
+        "n": 6,
+        "mean_pred": 0.877221,
+        "hit_rate": 1.0
+      },
+      {
+        "lo": 0.9,
+        "hi": 1.0,
+        "n": 14,
+        "mean_pred": 0.963791,
+        "hit_rate": 1.0
+      }
+    ],
+    "brier": 0.3647880146466588,
+    "ece": 0.027106
+  },
+  "by_suite": {
+    "compound": {
+      "n": 6,
+      "top1": 1.0,
+      "top3": 0.8333333333333334,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 2,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 2,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 1,
+          "heatsink_degraded": 1,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 1,
+          "probe_drift": 0,
+          "sensor_stuck": 1,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 1,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 1,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 1,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 1,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 45,
+          "mean_pred": 0.010775,
+          "hit_rate": 0.022222
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 1,
+          "mean_pred": 0.113326,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 2,
+          "mean_pred": 0.245435,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 7,
+          "mean_pred": 0.339855,
+          "hit_rate": 0.571429
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 4,
+          "mean_pred": 0.476404,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.626335,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        }
+      ],
+      "brier": 0.8908163209566684,
+      "ece": 0.103778
+    },
+    "out_of_library": {
+      "n": 6,
+      "top1": 0.3333333333333333,
+      "top3": 0.8333333333333334,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 4,
+          "UNKNOWN": 2
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 42,
+          "mean_pred": 0.02913,
+          "hit_rate": 0.02381
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 9,
+          "mean_pred": 0.153469,
+          "hit_rate": 0.333333
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 4,
+          "mean_pred": 0.245256,
+          "hit_rate": 0.5
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 2,
+          "mean_pred": 0.350038,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 2,
+          "mean_pred": 0.530116,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.653997,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        }
+      ],
+      "brier": 0.9215438775563186,
+      "ece": 0.087925
+    },
+    "single_plant": {
+      "n": 12,
+      "top1": 0.9166666666666666,
+      "top3": 1.0,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 3,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 1,
+          "probe_drift": 1,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 2,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 1,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 1,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 1,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 1,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 1,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 101,
+          "mean_pred": 0.009278,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 4,
+          "mean_pred": 0.143452,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 1,
+          "mean_pred": 0.226631,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 2,
+          "mean_pred": 0.322072,
+          "hit_rate": 0.5
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 2,
+          "mean_pred": 0.444036,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 1,
+          "mean_pred": 0.505828,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.657898,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 2,
+          "mean_pred": 0.887613,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 6,
+          "mean_pred": 0.965227,
+          "hit_rate": 1.0
+        }
+      ],
+      "brier": 0.1742177976479914,
+      "ece": 0.039923
+    },
+    "single_synth": {
+      "n": 21,
+      "top1": 0.9523809523809523,
+      "top3": 1.0,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 3,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 3,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 3,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 2,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 2,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 2,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 1,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 1,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 2,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 2,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 176,
+          "mean_pred": 0.007134,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 3,
+          "mean_pred": 0.145784,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 6,
+          "mean_pred": 0.258907,
+          "hit_rate": 0.166667
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 2,
+          "mean_pred": 0.338309,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 8,
+          "mean_pred": 0.461163,
+          "hit_rate": 0.625
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.69355,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 2,
+          "mean_pred": 0.752178,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 4,
+          "mean_pred": 0.872025,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 8,
+          "mean_pred": 0.962714,
+          "hit_rate": 1.0
+        }
+      ],
+      "brier": 0.16431837601170585,
+      "ece": 0.027838
+    }
+  },
+  "by_tier": {
+    "compound": {
+      "n": 6,
+      "top1": 1.0,
+      "top3": 0.8333333333333334,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 2,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 2,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 1,
+          "heatsink_degraded": 1,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 1,
+          "probe_drift": 0,
+          "sensor_stuck": 1,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 1,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 1,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 1,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 1,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 45,
+          "mean_pred": 0.010775,
+          "hit_rate": 0.022222
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 1,
+          "mean_pred": 0.113326,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 2,
+          "mean_pred": 0.245435,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 7,
+          "mean_pred": 0.339855,
+          "hit_rate": 0.571429
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 4,
+          "mean_pred": 0.476404,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.626335,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        }
+      ],
+      "brier": 0.8908163209566684,
+      "ece": 0.103778
+    },
+    "near_floor": {
+      "n": 8,
+      "top1": 0.875,
+      "top3": 1.0,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 2,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 1,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 1,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 1,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 1,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 1,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 1,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 67,
+          "mean_pred": 0.007031,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 4,
+          "mean_pred": 0.266225,
+          "hit_rate": 0.25
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 1,
+          "mean_pred": 0.320586,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 2,
+          "mean_pred": 0.459903,
+          "hit_rate": 0.5
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.69355,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 1,
+          "mean_pred": 0.752178,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 1,
+          "mean_pred": 0.893049,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 3,
+          "mean_pred": 0.961611,
+          "hit_rate": 1.0
+        }
+      ],
+      "brier": 0.1815930127400956,
+      "ece": 0.021415
+    },
+    "nominal": {
+      "n": 17,
+      "top1": 1.0,
+      "top3": 1.0,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 2,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 2,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 3,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 3,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 1,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 2,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 1,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 1,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 2,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 143,
+          "mean_pred": 0.009445,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 6,
+          "mean_pred": 0.143208,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 2,
+          "mean_pred": 0.245595,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 2,
+          "mean_pred": 0.342617,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 4,
+          "mean_pred": 0.452008,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 1,
+          "mean_pred": 0.505828,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 3,
+          "mean_pred": 0.884404,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 9,
+          "mean_pred": 0.960733,
+          "hit_rate": 1.0
+        }
+      ],
+      "brier": 0.12038325605388837,
+      "ece": 0.039839
+    },
+    "strong": {
+      "n": 8,
+      "top1": 0.875,
+      "top3": 1.0,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 2,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 1,
+          "probe_drift": 1,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 1,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 1,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 1,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 1,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 67,
+          "mean_pred": 0.005535,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 1,
+          "mean_pred": 0.151912,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 1,
+          "mean_pred": 0.223985,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 1,
+          "mean_pred": 0.314944,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 4,
+          "mean_pred": 0.462384,
+          "hit_rate": 0.5
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.657898,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 1,
+          "mean_pred": 0.752178,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 2,
+          "mean_pred": 0.858533,
+          "hit_rate": 1.0
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 2,
+          "mean_pred": 0.980823,
+          "hit_rate": 1.0
+        }
+      ],
+      "brier": 0.25525500164810655,
+      "ece": 0.035116
+    },
+    "unknown": {
+      "n": 6,
+      "top1": 0.3333333333333333,
+      "top3": 0.8333333333333334,
+      "confusion": {
+        "parasitic_load": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "heatsink_degraded": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "probe_drift": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_stuck": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_noise_burst": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "sensor_dropout": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "battery_resistance_rise": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "regulator_efficiency_drop": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "environment": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 0,
+          "UNKNOWN": 0
+        },
+        "UNKNOWN": {
+          "parasitic_load": 0,
+          "heatsink_degraded": 0,
+          "probe_drift": 0,
+          "sensor_stuck": 0,
+          "sensor_noise_burst": 0,
+          "sensor_dropout": 0,
+          "battery_resistance_rise": 0,
+          "regulator_efficiency_drop": 0,
+          "environment": 4,
+          "UNKNOWN": 2
+        }
+      },
+      "calibration": [
+        {
+          "lo": 0.0,
+          "hi": 0.1,
+          "n": 42,
+          "mean_pred": 0.02913,
+          "hit_rate": 0.02381
+        },
+        {
+          "lo": 0.1,
+          "hi": 0.2,
+          "n": 9,
+          "mean_pred": 0.153469,
+          "hit_rate": 0.333333
+        },
+        {
+          "lo": 0.2,
+          "hi": 0.3,
+          "n": 4,
+          "mean_pred": 0.245256,
+          "hit_rate": 0.5
+        },
+        {
+          "lo": 0.3,
+          "hi": 0.4,
+          "n": 2,
+          "mean_pred": 0.350038,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.4,
+          "hi": 0.5,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.5,
+          "hi": 0.6,
+          "n": 2,
+          "mean_pred": 0.530116,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.6,
+          "hi": 0.7,
+          "n": 1,
+          "mean_pred": 0.653997,
+          "hit_rate": 0.0
+        },
+        {
+          "lo": 0.7,
+          "hi": 0.8,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.8,
+          "hi": 0.9,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        },
+        {
+          "lo": 0.9,
+          "hi": 1.0,
+          "n": 0,
+          "mean_pred": null,
+          "hit_rate": null
+        }
+      ],
+      "brier": 0.9215438775563186,
+      "ece": 0.087925
+    }
+  },
+  "cases": [
+    {
+      "id": "c_pl_pd",
+      "suite": "compound",
+      "source": "synthetic",
+      "tier": "compound",
+      "detected": true,
+      "truth": [
+        "parasitic_load",
+        "probe_drift"
+      ],
+      "truth_raw": [
+        "parasitic_load",
+        "probe_drift"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.3332,
+      "top3": [
+        [
+          "parasitic_load",
+          0.3332
+        ],
+        [
+          "environment",
+          0.3221
+        ],
+        [
+          "probe_drift",
+          0.2246
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 3
+    },
+    {
+      "id": "c_hs_stuck",
+      "suite": "compound",
+      "source": "synthetic",
+      "tier": "compound",
+      "detected": true,
+      "truth": [
+        "heatsink_degraded",
+        "sensor_stuck"
+      ],
+      "truth_raw": [
+        "heatsink_degraded",
+        "sensor_stuck"
+      ],
+      "top1": "heatsink_degraded",
+      "top1_prob": 0.4908,
+      "top3": [
+        [
+          "heatsink_degraded",
+          0.4908
+        ],
+        [
+          "sensor_stuck",
+          0.4695
+        ],
+        [
+          "probe_drift",
+          0.0157
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "c_pl_noise",
+      "suite": "compound",
+      "source": "synthetic",
+      "tier": "compound",
+      "detected": true,
+      "truth": [
+        "parasitic_load",
+        "sensor_noise_burst"
+      ],
+      "truth_raw": [
+        "parasitic_load",
+        "sensor_noise_burst"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.3301,
+      "top3": [
+        [
+          "parasitic_load",
+          0.3301
+        ],
+        [
+          "heatsink_degraded",
+          0.3093
+        ],
+        [
+          "sensor_noise_burst",
+          0.2663
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 3
+    },
+    {
+      "id": "c_hs_pd",
+      "suite": "compound",
+      "source": "synthetic",
+      "tier": "compound",
+      "detected": true,
+      "truth": [
+        "heatsink_degraded",
+        "probe_drift"
+      ],
+      "truth_raw": [
+        "heatsink_degraded",
+        "probe_drift"
+      ],
+      "top1": "heatsink_degraded",
+      "top1_prob": 0.6263,
+      "top3": [
+        [
+          "heatsink_degraded",
+          0.6263
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.3123
+        ],
+        [
+          "parasitic_load",
+          0.0261
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": false,
+      "n_components": 1
+    },
+    {
+      "id": "c_bat_drop",
+      "suite": "compound",
+      "source": "synthetic",
+      "tier": "compound",
+      "detected": true,
+      "truth": [
+        "battery_resistance_rise",
+        "sensor_dropout"
+      ],
+      "truth_raw": [
+        "battery_resistance_rise",
+        "sensor_dropout"
+      ],
+      "top1": "sensor_dropout",
+      "top1_prob": 0.4767,
+      "top3": [
+        [
+          "sensor_dropout",
+          0.4767
+        ],
+        [
+          "battery_resistance_rise",
+          0.4686
+        ],
+        [
+          "parasitic_load",
+          0.0192
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "c_reg_stuck",
+      "suite": "compound",
+      "source": "synthetic",
+      "tier": "compound",
+      "detected": true,
+      "truth": [
+        "regulator_efficiency_drop",
+        "sensor_stuck"
+      ],
+      "truth_raw": [
+        "regulator_efficiency_drop",
+        "sensor_stuck"
+      ],
+      "top1": "sensor_stuck",
+      "top1_prob": 0.3941,
+      "top3": [
+        [
+          "sensor_stuck",
+          0.3941
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.378
+        ],
+        [
+          "parasitic_load",
+          0.1133
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "u_harness_short_3v3",
+      "suite": "out_of_library",
+      "source": "synthetic",
+      "tier": "unknown",
+      "detected": true,
+      "truth": [
+        "UNKNOWN"
+      ],
+      "truth_raw": [
+        "harness_short"
+      ],
+      "top1": "UNKNOWN",
+      "top1_prob": 0.2916,
+      "top3": [
+        [
+          "UNKNOWN",
+          0.2916
+        ],
+        [
+          "sensor_dropout",
+          0.208
+        ],
+        [
+          "parasitic_load",
+          0.1283
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "u_harness_short_5v",
+      "suite": "out_of_library",
+      "source": "synthetic",
+      "tier": "unknown",
+      "detected": true,
+      "truth": [
+        "UNKNOWN"
+      ],
+      "truth_raw": [
+        "harness_short"
+      ],
+      "top1": "UNKNOWN",
+      "top1_prob": 0.2553,
+      "top3": [
+        [
+          "UNKNOWN",
+          0.2553
+        ],
+        [
+          "probe_drift",
+          0.2261
+        ],
+        [
+          "sensor_dropout",
+          0.1905
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 3
+    },
+    {
+      "id": "u_blanket_tear_px",
+      "suite": "out_of_library",
+      "source": "synthetic",
+      "tier": "unknown",
+      "detected": true,
+      "truth": [
+        "UNKNOWN"
+      ],
+      "truth_raw": [
+        "thermal_blanket_tear"
+      ],
+      "top1": "environment",
+      "top1_prob": 0.5301,
+      "top3": [
+        [
+          "environment",
+          0.5301
+        ],
+        [
+          "UNKNOWN",
+          0.186
+        ],
+        [
+          "probe_drift",
+          0.115
+        ]
+      ],
+      "top1_hit": false,
+      "top3_hit": true,
+      "n_components": 3
+    },
+    {
+      "id": "u_blanket_tear_pz",
+      "suite": "out_of_library",
+      "source": "synthetic",
+      "tier": "unknown",
+      "detected": true,
+      "truth": [
+        "UNKNOWN"
+      ],
+      "truth_raw": [
+        "thermal_blanket_tear"
+      ],
+      "top1": "environment",
+      "top1_prob": 0.5301,
+      "top3": [
+        [
+          "environment",
+          0.5301
+        ],
+        [
+          "UNKNOWN",
+          0.186
+        ],
+        [
+          "probe_drift",
+          0.115
+        ]
+      ],
+      "top1_hit": false,
+      "top3_hit": true,
+      "n_components": 3
+    },
+    {
+      "id": "u_adc_ref_drift_pos",
+      "suite": "out_of_library",
+      "source": "synthetic",
+      "tier": "unknown",
+      "detected": true,
+      "truth": [
+        "UNKNOWN"
+      ],
+      "truth_raw": [
+        "adc_ref_drift"
+      ],
+      "top1": "environment",
+      "top1_prob": 0.3569,
+      "top3": [
+        [
+          "environment",
+          0.3569
+        ],
+        [
+          "parasitic_load",
+          0.3431
+        ],
+        [
+          "heatsink_degraded",
+          0.1791
+        ]
+      ],
+      "top1_hit": false,
+      "top3_hit": false,
+      "n_components": 3
+    },
+    {
+      "id": "u_adc_ref_drift_neg",
+      "suite": "out_of_library",
+      "source": "synthetic",
+      "tier": "unknown",
+      "detected": true,
+      "truth": [
+        "UNKNOWN"
+      ],
+      "truth_raw": [
+        "adc_ref_drift"
+      ],
+      "top1": "environment",
+      "top1_prob": 0.654,
+      "top3": [
+        [
+          "environment",
+          0.654
+        ],
+        [
+          "UNKNOWN",
+          0.1728
+        ],
+        [
+          "sensor_dropout",
+          0.0603
+        ]
+      ],
+      "top1_hit": false,
+      "top3_hit": true,
+      "n_components": 3
+    },
+    {
+      "id": "pl_bus5v_small",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "parasitic_load"
+      ],
+      "truth_raw": [
+        "parasitic_load"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.9712,
+      "top3": [
+        [
+          "parasitic_load",
+          0.9712
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.0236
+        ],
+        [
+          "heatsink_degraded",
+          0.0032
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "pl_payload_med",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "parasitic_load"
+      ],
+      "truth_raw": [
+        "parasitic_load"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.463,
+      "top3": [
+        [
+          "parasitic_load",
+          0.463
+        ],
+        [
+          "UNKNOWN",
+          0.1752
+        ],
+        [
+          "battery_resistance_rise",
+          0.1334
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "pl_bus3v3_strong",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "parasitic_load"
+      ],
+      "truth_raw": [
+        "parasitic_load"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.9935,
+      "top3": [
+        [
+          "parasitic_load",
+          0.9935
+        ],
+        [
+          "heatsink_degraded",
+          0.005
+        ],
+        [
+          "UNKNOWN",
+          0.0006
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "hs_payload_med",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "heatsink_degraded"
+      ],
+      "truth_raw": [
+        "heatsink_degraded"
+      ],
+      "top1": "heatsink_degraded",
+      "top1_prob": 0.9353,
+      "top3": [
+        [
+          "heatsink_degraded",
+          0.9353
+        ],
+        [
+          "probe_drift",
+          0.0348
+        ],
+        [
+          "UNKNOWN",
+          0.0167
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "hs_radio_strong",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "heatsink_degraded"
+      ],
+      "truth_raw": [
+        "heatsink_degraded"
+      ],
+      "top1": "probe_drift",
+      "top1_prob": 0.6579,
+      "top3": [
+        [
+          "probe_drift",
+          0.6579
+        ],
+        [
+          "heatsink_degraded",
+          0.3149
+        ],
+        [
+          "battery_resistance_rise",
+          0.0074
+        ]
+      ],
+      "top1_hit": false,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "pd_payload_pos",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "probe_drift"
+      ],
+      "truth_raw": [
+        "probe_drift"
+      ],
+      "top1": "probe_drift",
+      "top1_prob": 0.893,
+      "top3": [
+        [
+          "probe_drift",
+          0.893
+        ],
+        [
+          "heatsink_degraded",
+          0.0955
+        ],
+        [
+          "battery_resistance_rise",
+          0.0023
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "pd_fpga_neg",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "probe_drift"
+      ],
+      "truth_raw": [
+        "probe_drift"
+      ],
+      "top1": "probe_drift",
+      "top1_prob": 0.9896,
+      "top3": [
+        [
+          "probe_drift",
+          0.9896
+        ],
+        [
+          "heatsink_degraded",
+          0.0041
+        ],
+        [
+          "UNKNOWN",
+          0.0024
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "stuck_fpga",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "sensor_stuck"
+      ],
+      "truth_raw": [
+        "sensor_stuck"
+      ],
+      "top1": "sensor_stuck",
+      "top1_prob": 0.9516,
+      "top3": [
+        [
+          "sensor_stuck",
+          0.9516
+        ],
+        [
+          "UNKNOWN",
+          0.021
+        ],
+        [
+          "probe_drift",
+          0.012
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "noise_radio_med",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "sensor_noise_burst"
+      ],
+      "truth_raw": [
+        "sensor_noise_burst"
+      ],
+      "top1": "sensor_noise_burst",
+      "top1_prob": 0.8822,
+      "top3": [
+        [
+          "sensor_noise_burst",
+          0.8822
+        ],
+        [
+          "heatsink_degraded",
+          0.0909
+        ],
+        [
+          "UNKNOWN",
+          0.0223
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "drop_regulator",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "sensor_dropout"
+      ],
+      "truth_raw": [
+        "sensor_dropout"
+      ],
+      "top1": "sensor_dropout",
+      "top1_prob": 0.9501,
+      "top3": [
+        [
+          "sensor_dropout",
+          0.9501
+        ],
+        [
+          "UNKNOWN",
+          0.0169
+        ],
+        [
+          "sensor_stuck",
+          0.0105
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "bat_r_battery",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "battery_resistance_rise"
+      ],
+      "truth_raw": [
+        "battery_resistance_rise"
+      ],
+      "top1": "battery_resistance_rise",
+      "top1_prob": 0.4251,
+      "top3": [
+        [
+          "battery_resistance_rise",
+          0.4251
+        ],
+        [
+          "heatsink_degraded",
+          0.3292
+        ],
+        [
+          "environment",
+          0.1441
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "reg_e_drop",
+      "suite": "single_plant",
+      "source": "pipeline",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "regulator_efficiency_drop"
+      ],
+      "truth_raw": [
+        "regulator_efficiency_drop"
+      ],
+      "top1": "regulator_efficiency_drop",
+      "top1_prob": 0.5058,
+      "top3": [
+        [
+          "regulator_efficiency_drop",
+          0.5058
+        ],
+        [
+          "heatsink_degraded",
+          0.2266
+        ],
+        [
+          "environment",
+          0.0992
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_pl_floor",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "parasitic_load"
+      ],
+      "truth_raw": [
+        "parasitic_load"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.9696,
+      "top3": [
+        [
+          "parasitic_load",
+          0.9696
+        ],
+        [
+          "heatsink_degraded",
+          0.014
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.0077
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_pl_payload",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "parasitic_load"
+      ],
+      "truth_raw": [
+        "parasitic_load"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.9712,
+      "top3": [
+        [
+          "parasitic_load",
+          0.9712
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.0236
+        ],
+        [
+          "heatsink_degraded",
+          0.0032
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_pl_3v3",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "parasitic_load"
+      ],
+      "truth_raw": [
+        "parasitic_load"
+      ],
+      "top1": "parasitic_load",
+      "top1_prob": 0.4992,
+      "top3": [
+        [
+          "parasitic_load",
+          0.4992
+        ],
+        [
+          "probe_drift",
+          0.4411
+        ],
+        [
+          "heatsink_degraded",
+          0.0344
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "s_hs_floor",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "heatsink_degraded"
+      ],
+      "truth_raw": [
+        "heatsink_degraded"
+      ],
+      "top1": "heatsink_degraded",
+      "top1_prob": 0.6936,
+      "top3": [
+        [
+          "heatsink_degraded",
+          0.6936
+        ],
+        [
+          "probe_drift",
+          0.2668
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.0114
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_hs_fpga",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "heatsink_degraded"
+      ],
+      "truth_raw": [
+        "heatsink_degraded"
+      ],
+      "top1": "heatsink_degraded",
+      "top1_prob": 0.878,
+      "top3": [
+        [
+          "heatsink_degraded",
+          0.878
+        ],
+        [
+          "probe_drift",
+          0.0755
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.0145
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_hs_reg",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "heatsink_degraded"
+      ],
+      "truth_raw": [
+        "heatsink_degraded"
+      ],
+      "top1": "heatsink_degraded",
+      "top1_prob": 0.4567,
+      "top3": [
+        [
+          "heatsink_degraded",
+          0.4567
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.4526
+        ],
+        [
+          "probe_drift",
+          0.0666
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_pd_floor",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "probe_drift"
+      ],
+      "truth_raw": [
+        "probe_drift"
+      ],
+      "top1": "probe_drift",
+      "top1_prob": 0.893,
+      "top3": [
+        [
+          "probe_drift",
+          0.893
+        ],
+        [
+          "heatsink_degraded",
+          0.0955
+        ],
+        [
+          "battery_resistance_rise",
+          0.0023
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_pd_neg",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "probe_drift"
+      ],
+      "truth_raw": [
+        "probe_drift"
+      ],
+      "top1": "probe_drift",
+      "top1_prob": 0.9889,
+      "top3": [
+        [
+          "probe_drift",
+          0.9889
+        ],
+        [
+          "battery_resistance_rise",
+          0.0025
+        ],
+        [
+          "UNKNOWN",
+          0.0024
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_pd_strong",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "probe_drift"
+      ],
+      "truth_raw": [
+        "probe_drift"
+      ],
+      "top1": "probe_drift",
+      "top1_prob": 0.893,
+      "top3": [
+        [
+          "probe_drift",
+          0.893
+        ],
+        [
+          "heatsink_degraded",
+          0.0955
+        ],
+        [
+          "battery_resistance_rise",
+          0.0023
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_stuck_mcu",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "sensor_stuck"
+      ],
+      "truth_raw": [
+        "sensor_stuck"
+      ],
+      "top1": "sensor_stuck",
+      "top1_prob": 0.4483,
+      "top3": [
+        [
+          "sensor_stuck",
+          0.4483
+        ],
+        [
+          "probe_drift",
+          0.356
+        ],
+        [
+          "heatsink_degraded",
+          0.1349
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "s_stuck_radio",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "sensor_stuck"
+      ],
+      "truth_raw": [
+        "sensor_stuck"
+      ],
+      "top1": "sensor_stuck",
+      "top1_prob": 0.4717,
+      "top3": [
+        [
+          "sensor_stuck",
+          0.4717
+        ],
+        [
+          "probe_drift",
+          0.2646
+        ],
+        [
+          "heatsink_degraded",
+          0.1505
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "s_noise_floor",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "sensor_noise_burst"
+      ],
+      "truth_raw": [
+        "sensor_noise_burst"
+      ],
+      "top1": "sensor_noise_burst",
+      "top1_prob": 0.944,
+      "top3": [
+        [
+          "sensor_noise_burst",
+          0.944
+        ],
+        [
+          "UNKNOWN",
+          0.0328
+        ],
+        [
+          "heatsink_degraded",
+          0.0122
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_noise_strong",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "sensor_noise_burst"
+      ],
+      "truth_raw": [
+        "sensor_noise_burst"
+      ],
+      "top1": "sensor_noise_burst",
+      "top1_prob": 0.824,
+      "top3": [
+        [
+          "sensor_noise_burst",
+          0.824
+        ],
+        [
+          "heatsink_degraded",
+          0.1519
+        ],
+        [
+          "UNKNOWN",
+          0.0208
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_drop_reg",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "sensor_dropout"
+      ],
+      "truth_raw": [
+        "sensor_dropout"
+      ],
+      "top1": "sensor_dropout",
+      "top1_prob": 0.9501,
+      "top3": [
+        [
+          "sensor_dropout",
+          0.9501
+        ],
+        [
+          "UNKNOWN",
+          0.0169
+        ],
+        [
+          "sensor_stuck",
+          0.0105
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_drop_bat",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "sensor_dropout"
+      ],
+      "truth_raw": [
+        "sensor_dropout"
+      ],
+      "top1": "sensor_dropout",
+      "top1_prob": 0.4786,
+      "top3": [
+        [
+          "sensor_dropout",
+          0.4786
+        ],
+        [
+          "probe_drift",
+          0.4412
+        ],
+        [
+          "heatsink_degraded",
+          0.0369
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 2
+    },
+    {
+      "id": "s_bat_floor",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "battery_resistance_rise"
+      ],
+      "truth_raw": [
+        "battery_resistance_rise"
+      ],
+      "top1": "heatsink_degraded",
+      "top1_prob": 0.3206,
+      "top3": [
+        [
+          "heatsink_degraded",
+          0.3206
+        ],
+        [
+          "battery_resistance_rise",
+          0.2981
+        ],
+        [
+          "parasitic_load",
+          0.276
+        ]
+      ],
+      "top1_hit": false,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_bat_strong",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "battery_resistance_rise"
+      ],
+      "truth_raw": [
+        "battery_resistance_rise"
+      ],
+      "top1": "battery_resistance_rise",
+      "top1_prob": 0.9681,
+      "top3": [
+        [
+          "battery_resistance_rise",
+          0.9681
+        ],
+        [
+          "regulator_efficiency_drop",
+          0.0226
+        ],
+        [
+          "parasitic_load",
+          0.0056
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_reg_floor",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "near_floor",
+      "detected": true,
+      "truth": [
+        "regulator_efficiency_drop"
+      ],
+      "truth_raw": [
+        "regulator_efficiency_drop"
+      ],
+      "top1": "regulator_efficiency_drop",
+      "top1_prob": 0.7522,
+      "top3": [
+        [
+          "regulator_efficiency_drop",
+          0.7522
+        ],
+        [
+          "parasitic_load",
+          0.224
+        ],
+        [
+          "battery_resistance_rise",
+          0.0123
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_reg_strong",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "strong",
+      "detected": true,
+      "truth": [
+        "regulator_efficiency_drop"
+      ],
+      "truth_raw": [
+        "regulator_efficiency_drop"
+      ],
+      "top1": "regulator_efficiency_drop",
+      "top1_prob": 0.7522,
+      "top3": [
+        [
+          "regulator_efficiency_drop",
+          0.7522
+        ],
+        [
+          "parasitic_load",
+          0.224
+        ],
+        [
+          "battery_resistance_rise",
+          0.0123
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_env_pos",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "environment"
+      ],
+      "truth_raw": [
+        "environment"
+      ],
+      "top1": "environment",
+      "top1_prob": 0.9686,
+      "top3": [
+        [
+          "environment",
+          0.9686
+        ],
+        [
+          "heatsink_degraded",
+          0.0193
+        ],
+        [
+          "UNKNOWN",
+          0.0039
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    },
+    {
+      "id": "s_env_neg",
+      "suite": "single_synth",
+      "source": "synthetic",
+      "tier": "nominal",
+      "detected": true,
+      "truth": [
+        "environment"
+      ],
+      "truth_raw": [
+        "environment"
+      ],
+      "top1": "environment",
+      "top1_prob": 0.9411,
+      "top3": [
+        [
+          "environment",
+          0.9411
+        ],
+        [
+          "heatsink_degraded",
+          0.0432
+        ],
+        [
+          "UNKNOWN",
+          0.0116
+        ]
+      ],
+      "top1_hit": true,
+      "top3_hit": true,
+      "n_components": 1
+    }
+  ],
+  "config_hash": "1b180db26de96bab6281605cb08bca0d74093bcb3ace0d56f95c255058339acf",
+  "config_files": [
+    "config/thermal/spacecraft.yaml",
+    "config/autopsy/signatures.yaml"
+  ],
+  "git_sha": "e915e4fdbf746e2a8239260134c135dd493d2857",
+  "library_hash": "c6cf7bd3c3592705e2d2d3cd7a30b708f7b6635d37882c50235f6811a602641d",
+  "twin_overrides": {
+    "step_s": 0.5,
+    "decimation": 2,
+    "ensemble": 4
+  },
+  "perturbation_spec": {
+    "thermal_ar1_phi": 0.75,
+    "thermal_ar1_sigma_c": 0.12,
+    "thermal_bias_sigma_c": 0.08,
+    "ir_ar1_phi": 0.7,
+    "ir_ar1_sigma_c": 0.14,
+    "ir_bias_sigma_c": 0.1,
+    "power_ar1_phi": 0.65,
+    "power_ar1_sigma_w": 0.025,
+    "power_bias_sigma_w": 0.015
+  }
+}

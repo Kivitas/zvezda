@@ -1,0 +1,44 @@
+# Held-out autopsy evaluation: compound (two simultaneous) faults.
+# Tests both top-1 (either true fault ranked #1) and strict top-3 (BOTH true faults
+# must appear inside the top 3 hypotheses).
+suite: compound
+source: synthetic
+description: >
+  Simultaneous dual-fault incidents combining electrical, thermal, and sensor
+  failures to probe non-circular compound diagnosis and component splitting.
+cases:
+  - {id: c_pl_pd, seed: 301, tier: compound, onset_s: 200, duration_s: 780,
+     faults: [
+       {fault: parasitic_load, target: bus_5v, magnitude: 1.5},
+       {fault: probe_drift, target: battery, magnitude: 0.04}
+     ]}
+
+  - {id: c_hs_stuck, seed: 302, tier: compound, onset_s: 210, duration_s: 780,
+     faults: [
+       {fault: heatsink_degraded, target: fpga, magnitude: 6.0},
+       {fault: sensor_stuck, target: payload, magnitude: 0.0}
+     ]}
+
+  - {id: c_pl_noise, seed: 303, tier: compound, onset_s: 195, duration_s: 760,
+     faults: [
+       {fault: parasitic_load, target: payload, magnitude: 1.8},
+       {fault: sensor_noise_burst, target: battery, magnitude: 10.0}
+     ]}
+
+  - {id: c_hs_pd, seed: 304, tier: compound, onset_s: 205, duration_s: 780,
+     faults: [
+       {fault: heatsink_degraded, target: regulator, magnitude: 7.0},
+       {fault: probe_drift, target: payload, magnitude: 0.035}
+     ]}
+
+  - {id: c_bat_drop, seed: 305, tier: compound, onset_s: 220, duration_s: 780,
+     faults: [
+       {fault: battery_resistance_rise, target: battery, magnitude: 5.0},
+       {fault: sensor_dropout, target: radio, magnitude: 20.0}
+     ]}
+
+  - {id: c_reg_stuck, seed: 306, tier: compound, onset_s: 200, duration_s: 780,
+     faults: [
+       {fault: regulator_efficiency_drop, target: regulator, magnitude: 6.5},
+       {fault: sensor_stuck, target: mcu, magnitude: 0.0}
+     ]}

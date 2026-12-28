@@ -1,0 +1,27 @@
+# Held-out autopsy evaluation: out-of-library faults.
+# None of these labels exist in config/autopsy/signatures.yaml, so
+# zvezda.autopsy.scoring.score() maps them to UNKNOWN. A healthy ranker
+# must refuse to force them into an unrelated library class.
+suite: out_of_library
+source: synthetic
+description: >
+  Out-of-library failure modes outside config/autopsy/signatures.yaml that
+  should map to UNKNOWN under scoring.py.
+cases:
+  - {id: u_harness_short_3v3, seed: 401, tier: unknown, onset_s: 200, duration_s: 740,
+     faults: [{fault: harness_short, target: bus_3v3, magnitude: 1.2}]}
+
+  - {id: u_harness_short_5v, seed: 402, tier: unknown, onset_s: 215, duration_s: 740,
+     faults: [{fault: harness_short, target: bus_5v, magnitude: 1.8}]}
+
+  - {id: u_blanket_tear_px, seed: 403, tier: unknown, onset_s: 195, duration_s: 760,
+     faults: [{fault: thermal_blanket_tear, target: panel_px, magnitude: 14.0}]}
+
+  - {id: u_blanket_tear_pz, seed: 404, tier: unknown, onset_s: 225, duration_s: 760,
+     faults: [{fault: thermal_blanket_tear, target: panel_pz, magnitude: 18.0}]}
+
+  - {id: u_adc_ref_drift_pos, seed: 405, tier: unknown, onset_s: 205, duration_s: 780,
+     faults: [{fault: adc_ref_drift, target: bus_5v, magnitude: 0.03}]}
+
+  - {id: u_adc_ref_drift_neg, seed: 406, tier: unknown, onset_s: 190, duration_s: 780,
+     faults: [{fault: adc_ref_drift, target: bus_3v3, magnitude: -0.03}]}

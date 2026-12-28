@@ -1,0 +1,118 @@
+# Held-out autopsy evaluation: single-fault cases run through the REAL physics
+# pipeline (Plant + TwinStage + AnomalyStage + IncidentCorrelator + AutopsyService).
+# These cases are separate from scenarios/*.yaml and include varied targets,
+# signs, and magnitudes (including near-detection-floor cases).
+suite: single_plant
+source: pipeline
+description: >
+  Full-physics single-fault incidents executed through Plant, TwinStage,
+  AnomalyStage, IncidentCorrelator, and AutopsyService with distinct seeds,
+  targets, and magnitudes from scenarios/*.yaml.
+cases:
+  - id: pl_bus5v_small
+    seed: 101
+    tier: near_floor
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: parasitic_load, target: bus_5v, magnitude: 0.32}
+
+  - id: pl_payload_med
+    seed: 102
+    tier: nominal
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: parasitic_load, target: payload, magnitude: 0.90}
+
+  - id: pl_bus3v3_strong
+    seed: 103
+    tier: strong
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: parasitic_load, target: bus_3v3, magnitude: 1.40}
+
+  - id: hs_payload_med
+    seed: 104
+    tier: nominal
+    preroll_s: 360
+    duration_s: 720
+    onset_s: 120
+    faults:
+      - {fault: heatsink_degraded, target: payload, magnitude: 5.0}
+
+  - id: hs_radio_strong
+    seed: 105
+    tier: strong
+    preroll_s: 360
+    duration_s: 720
+    onset_s: 120
+    faults:
+      - {fault: heatsink_degraded, target: radio, magnitude: 10.0}
+
+  - id: pd_payload_pos
+    seed: 106
+    tier: nominal
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: probe_drift, target: payload, magnitude: 1.8}
+
+  - id: pd_fpga_neg
+    seed: 107
+    tier: nominal
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: probe_drift, target: fpga, magnitude: -1.5}
+
+  - id: stuck_fpga
+    seed: 108
+    tier: nominal
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: sensor_stuck, target: fpga, magnitude: 0.0}
+
+  - id: noise_radio_med
+    seed: 109
+    tier: nominal
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: sensor_noise_burst, target: radio, magnitude: 4.0, duration_s: 90}
+
+  - id: drop_regulator
+    seed: 110
+    tier: nominal
+    preroll_s: 360
+    duration_s: 600
+    onset_s: 120
+    faults:
+      - {fault: sensor_dropout, target: regulator, magnitude: 0.0, duration_s: 30}
+
+  - id: bat_r_battery
+    seed: 111
+    tier: nominal
+    preroll_s: 360
+    duration_s: 720
+    onset_s: 120
+    faults:
+      - {fault: battery_resistance_rise, target: battery, magnitude: 30.0}
+
+  - id: reg_e_drop
+    seed: 112
+    tier: nominal
+    preroll_s: 360
+    duration_s: 720
+    onset_s: 120
+    faults:
+      - {fault: regulator_efficiency_drop, target: regulator, magnitude: 0.25}
