@@ -13,7 +13,8 @@
 //   bit2 echo rose but did not fall before the timeout
 //   bit3 echo already high when the trigger ended
 // echo_us is 0 unless valid. A result is held while !out_ready; a newer one is then dropped.
-// enable = 0 lets the current slot finish and starts no new one.
+// enable = 0 lets the current slot finish and starts no new one; once idle, re-enabling
+// restarts the schedule at channel 0.
 // Requires SLOT_US > TRIG_US + TIMEOUT_US and TRIG_US longer than FILTER+1 clocks.
 module echo_timer #(
     parameter N          = 4,

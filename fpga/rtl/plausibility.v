@@ -25,7 +25,7 @@ module plausibility #(
     output reg  signed [15:0] out_data,
     output reg         [7:0]  out_flags
 );
-    reg signed [15:0] ref_v, const_v;
+    reg signed [15:0] ref_v;         // last in-range sample; also the value of the constant run
     reg               have_ref;
     reg        [15:0] const_n;       // 0 = no run yet; saturates
 
@@ -34,7 +34,7 @@ module plausibility #(
 
     wire range_fail = (in_data < LO) || (in_data > HI);
     wire rate_fail  = !range_fail && have_ref && (delta > MAX_DELTA);
-    wire same       = (const_n != 16'd0) && (in_data == const_v);
+    wire same       = have_ref && (in_data == ref_v);
     wire [15:0] n_next = !same ? 16'd1 : (&const_n) ? const_n : const_n + 16'd1;
     wire stuck      = !range_fail && (STUCK_N != 16'd0) && (n_next >= STUCK_N);
     wire valid      = !(range_fail || rate_fail || stuck);
@@ -45,7 +45,6 @@ module plausibility #(
     always @(posedge clk) begin
         if (rst) begin
             ref_v     <= 16'sd0;
-            const_v   <= 16'sd0;
             have_ref  <= 1'b0;
             const_n   <= 16'd0;
             out_valid <= 1'b0;
@@ -61,7 +60,6 @@ module plausibility #(
                 if (!range_fail) begin
                     ref_v    <= in_data;
                     have_ref <= 1'b1;
-                    const_v  <= in_data;   // unchanged while the run continues
                     const_n  <= n_next;
                 end
             end
