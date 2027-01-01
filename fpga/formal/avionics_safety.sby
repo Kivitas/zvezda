@@ -1,0 +1,69 @@
+# Avionics-level replay-injection heater safety (review C1) on zvezda_avionics.v.
+#
+# prove_replay: REPLAY_EN=1 (bench build). ABC PDR proves the physical
+#               heater pin (heater_gate_o, load_enable_o[2]) is 0 whenever
+#               inject mode is active.
+# prove_flight: REPLAY_EN=0, FAULT_INJECT_EN=0 (iCEBreaker board build).
+#               ABC PDR proves inject mode is never active and every
+#               executed SET_INJECT_MODE is answered with TC_ACK status 2
+#               (reason DISABLED / BAD_LEN), plus the C1a pin property.
+#
+# The whole avionics top (UART, CCSDS, BRAM ring/probe memories mapped to FFs,
+# CUSUM, supervisor) is in the model; prove tasks use ABC PDR (unbounded).
+# Non-vacuity: a cover through the UART/CCSDS deframer needs ~700 cycles, beyond
+# practical BMC depth; the reject path is exercised by tb/test_replay_safety.py
+# instead, and a mutation (REPLAY_EN check removed) makes prove_flight FAIL.
+[tasks]
+prove_replay
+prove_flight
+
+[options]
+prove_replay: mode prove
+prove_replay: depth 2
+prove_flight: mode prove
+prove_flight: depth 2
+
+[engines]
+prove_replay: abc pdr
+prove_flight: abc pdr
+
+[script]
+read_verilog -I. sync2.v uart_rx.v uart_tx.v crc16.v ccsds_framer.v ccsds_deframer.v
+read_verilog -I. timestamp_unit.v sync_pulse.v echo_timer.v plausibility.v cusum_detector.v
+read_verilog -I. tmr_voter.v tmr_reg.v dup_compare.v fault_injector.v supervisor.v
+read_verilog -I. logic_probe.v i2c_master.v
+prove_replay: read_verilog -I. -formal -DFORMAL zvezda_avionics.v
+prove_flight: read_verilog -I. -formal -DFORMAL zvezda_avionics.v
+prove_replay: chparam -set REPLAY_EN 1 -set FAULT_INJECT_EN 1 -set PROBE_DEPTH 16 zvezda_avionics
+prove_flight: chparam -set REPLAY_EN 0 -set FAULT_INJECT_EN 0 -set PROBE_DEPTH 16 zvezda_avionics
+prep -flatten -top zvezda_avionics
+memory_map
+opt -fast
+prove_replay: chformal -cover -remove
+prove_replay: setundef -anyseq
+prove_flight: chformal -cover -remove
+prove_flight: setundef -anyseq
+
+[files]
+../rtl/sync2.v
+../rtl/uart_rx.v
+../rtl/uart_tx.v
+../rtl/crc16.v
+../rtl/ccsds_framer.v
+../rtl/ccsds_deframer.v
+../rtl/timestamp_unit.v
+../rtl/sync_pulse.v
+../rtl/echo_timer.v
+../rtl/plausibility.v
+../rtl/cusum_detector.v
+../rtl/tmr_voter.v
+../rtl/tmr_reg.v
+../rtl/dup_compare.v
+../rtl/fault_injector.v
+../rtl/supervisor.v
+../rtl/logic_probe.v
+../rtl/i2c_master.v
+../rtl/zvezda_avionics.v
+../rtl/zv_sup_cfg.vh
+../rtl/zv_codes.vh
+avionics_props.vh

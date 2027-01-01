@@ -57,6 +57,7 @@ AVIONICS_PARAMS = {
     "CLK_HZ": SIM_CLK_HZ,
     "BAUD": SIM_BAUD,
     "FAULT_INJECT_EN": 1,
+    "REPLAY_EN": 1,
     "THERM_PERSIST_TICKS": 2,
     "PWR_PERSIST_TICKS": 2,
     "HB_TIMEOUT_TICKS": 20,
@@ -144,6 +145,7 @@ def write_tc_bin(path: Path, pkts: list[bytes]) -> None:
 def run_golden(pkts: list[bytes]) -> bytes:
     model = AvionicsGolden(
         fault_inject_en=1,
+        replay_en=1,
         therm_persist_ticks=2,
         pwr_persist_ticks=2,
         hb_timeout_ticks=20,

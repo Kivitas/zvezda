@@ -224,6 +224,9 @@ class SupervisorGolden:
         self.last_crit_temp: int = 0
 
         self.cmd_mw: list[int] = list(INIT_CMD_MW)
+        # Voted heater-enable flag (u_tmr_aux bit 0 in supervisor.v, review I1):
+        # set by an accepted heater_1 SET_LOAD, cleared when the heater command is 0.
+        self.heater_en: int = 0
         self.pwr_over: list[int] = [0] * N_GROUPS
         self.pwr_tripped: list[int] = [0] * N_GROUPS
         self.faulted_groups: list[int] = [0] * N_GROUPS
@@ -318,7 +321,7 @@ class SupervisorGolden:
                 and (not heater_latch)
                 and (not ((shed_mask >> GROUP_HEATER_1) & 1))
                 and bool(arm_switch)
-                and (self.cmd_mw[GROUP_HEATER_1] != 0)
+                and bool(self.heater_en)
             )
             else 0
         )
@@ -443,6 +446,7 @@ class SupervisorGolden:
         n_last_crit = self.last_crit_temp
 
         ncmd = list(self.cmd_mw)
+        heater_set = False
         npo = list(self.pwr_over)
         npt = list(self.pwr_tripped)
         nfg = list(self.faulted_groups)
@@ -807,6 +811,8 @@ class SupervisorGolden:
                 ld_lim_val = 0
             else:
                 ld_cur = ncmd[load_group_u]
+                if load_group_u == GROUP_HEATER_1 and not self.heater_en:
+                    ld_cur = 0
                 ld_is_inc = load_power_u > ld_cur
                 ld_heats = GROUP_HEATS_NODE_MASK[load_group_u]
                 eff_blind = 0
@@ -857,6 +863,8 @@ class SupervisorGolden:
                     ld_reject, ld_rej_reason, ld_lim_val = True, TC_REASON_LOAD_CAPPED, 0
                 else:
                     ncmd[load_group_u] = load_power_u
+                    if load_group_u == GROUP_HEATER_1:
+                        heater_set = True
 
             if not rec_valid:
                 if ld_reject:
@@ -967,6 +975,7 @@ class SupervisorGolden:
         self.last_red_temp = n_last_red
         self.last_crit_temp = n_last_crit
 
+        self.heater_en = 1 if ((heater_set or self.heater_en) and ncmd[GROUP_HEATER_1] != 0) else 0
         self.cmd_mw = ncmd
         self.pwr_over = npo
         self.pwr_tripped = npt

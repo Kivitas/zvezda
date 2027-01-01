@@ -782,6 +782,86 @@ async def cocotb_crosscheck_core_supervisor(dut) -> None:
     assert out.mode == _py_mode_to_code(py_sup.mode) == MODE_SURVIVAL
 
 
+# ------------------------------------------------------------------ I1: heater SEU hardening
+async def _raw_step(dut, **kw) -> None:
+    """Drive one cycle without the golden model (used when SEUs are deposited)."""
+    await FallingEdge(dut.clk)
+    _drive_defaults(dut, arm_switch=int(kw.pop("arm_switch", 1)))
+    for name, val in kw.items():
+        getattr(dut, name).value = int(val)
+    await RisingEdge(dut.clk)
+    await ReadOnly()
+
+
+@cocotb.test()
+async def cocotb_heater_seu_hardening(dut) -> None:
+    """Review I1: an SEU in the unprotected heater command or in one copy of the
+    auxiliary TMR register ({hb_rem, heater_en}) can never raise heater_gate."""
+    cocotb.start_soon(Clock(dut.clk, CLK_PERIOD_NS, unit="ns").start())
+    _drive_defaults(dut)
+    hb_timeout = int(dut.HB_TIMEOUT_TICKS.value)
+
+    await _raw_step(dut, rst=1)
+    await _raw_step(dut, hb_valid=1, tick_ms=1)  # AUTO_SELF_TEST -> NOMINAL
+    assert int(dut.mode.value) == MODE_NOMINAL
+    assert int(dut.heater_gate.value) == 0
+    assert _group_mw(int(dut.group_power_mw.value), GROUP_HEATER_1) == 0
+
+    # 1. SEU in cmd_mw_2_q (heater commanded 0): non-zero command, heater stays off.
+    await FallingEdge(dut.clk)
+    dut.cmd_mw_2_q.value = 3000
+    for _ in range(8):
+        await _raw_step(dut, hb_valid=1, tick_ms=1)
+        assert _group_mw(int(dut.group_power_mw.value), GROUP_HEATER_1) == 3000
+        assert int(dut.heater_gate.value) == 0, "SEU in heater command turned the heater on"
+        assert int(dut.heater_duty_q10.value) == 0
+        assert (int(dut.load_enable.value) >> GROUP_HEATER_1) & 1 == 0
+        assert int(dut.mode.value) == MODE_NOMINAL
+
+    # 1b. A lower, unauthorised heater request is checked as an increase from 0 mW
+    #     (the corrupted 3000 mW does not count) and is rejected.
+    await _raw_step(dut, load_valid=1, load_group=GROUP_HEATER_1, load_auth=0, load_power_mw=1000)
+    assert int(dut.ack_valid.value) == 1
+    assert int(dut.ack_status.value) == TC_ACK_REJECTED
+    assert int(dut.ack_reason.value) == TC_REASON_LOAD_HEATER_UNAUTH
+    assert int(dut.heater_gate.value) == 0
+
+    # 1c. A legitimate authorised SET_LOAD still turns the heater on, and 0 turns it off.
+    await _raw_step(dut, load_valid=1, load_group=GROUP_HEATER_1, load_auth=1, load_power_mw=2000)
+    assert int(dut.ack_status.value) == TC_ACK_ACCEPTED
+    assert int(dut.heater_gate.value) == 1
+    await _raw_step(dut, load_valid=1, load_group=GROUP_HEATER_1, load_auth=1, load_power_mw=0)
+    assert int(dut.heater_gate.value) == 0
+    assert int(dut.heater_en_v.value) == 0
+
+    # 2. SEU setting heater_en in one copy of u_tmr_aux: outvoted, scrubbed, gate stays 0.
+    await FallingEdge(dut.clk)
+    dut.cmd_mw_2_q.value = 4000          # worst case: command also corrupted
+    dut.u_tmr_aux.reg_a_q.value = int(dut.u_tmr_aux.reg_a_q.value) | 1
+    await ReadOnly()
+    assert int(dut.tmr_mismatch.value) == 1
+    assert int(dut.heater_en_v.value) == 0
+    for _ in range(4):
+        await _raw_step(dut, hb_valid=1)
+        assert int(dut.heater_gate.value) == 0
+    assert int(dut.u_tmr_aux.reg_a_q.value) & 1 == 0, "aux copy A not scrubbed"
+    assert int(dut.tmr_mismatch.value) == 0
+
+    # 3. SEU zeroing hb_rem in one copy: the watchdog still trips after exactly
+    #    HB_TIMEOUT_TICKS ticks, never earlier.
+    await _raw_step(dut, hb_valid=1)
+    await FallingEdge(dut.clk)
+    dut.u_tmr_aux.reg_b_q.value = int(dut.u_tmr_aux.reg_b_q.value) & 1
+    ticks = 0
+    while int(dut.host_lost.value) == 0:
+        await _raw_step(dut, tick_ms=1)
+        ticks += 1
+        assert ticks <= hb_timeout
+    assert ticks == hb_timeout, f"watchdog tripped after {ticks} ticks, expected {hb_timeout}"
+    assert int(dut.mode.value) == MODE_SAFE
+    assert int(dut.heater_gate.value) == 0
+
+
 # ------------------------------------------------------------------ pytest entrypoints
 SIMS = ("icarus", "verilator")
 
@@ -837,4 +917,22 @@ def test_supervisor_default_cfg_crosscheck(simulator: str) -> None:
         parameters={},
         simulator=simulator,
         testcase="cocotb_crosscheck_core_supervisor",
+    )
+
+
+def test_supervisor_heater_seu() -> None:
+    """Review I1 regression (Icarus only: deposits into internal registers)."""
+    run_cocotb(
+        "test_supervisor",
+        RTL_SOURCES,
+        "supervisor",
+        parameters={
+            "THERM_PERSIST_TICKS": 4,
+            "PWR_PERSIST_TICKS": 5,
+            "HB_TIMEOUT_TICKS": 6,
+            "AUTO_SELF_TEST": 1,
+            "HB_REQUIRE_FROM_BOOT": 1,
+        },
+        simulator="icarus",
+        testcase="cocotb_heater_seu_hardening",
     )

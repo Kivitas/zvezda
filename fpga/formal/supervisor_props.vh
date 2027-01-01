@@ -1,6 +1,15 @@
 // Formal properties for supervisor.v (CONTRACTS.md F1, F2, F3, ZV-FDIR-003).
 // Included inside supervisor.v under `ifdef FORMAL.
 // Run via: sby -f fpga/formal/supervisor.sby
+//
+// Heater SEU hardening (review I1):
+//   - u_tmr_aux ({hb_rem, heater_en}) gets the same single-copy SEU model as
+//     u_tmr_state in every task.
+//   - With -DF_SEU_CMD2 (task prove_seu) the unprotected heater command
+//     register cmd_mw_2_q additionally takes an arbitrary single-bit flip (or
+//     none) on every capture; assertions that tie cmd_mw_2_q to the voted
+//     state are then excluded, and the heater properties are stated on the
+//     voted heater_en flag instead.
 
     reg f_past_valid = 1'b0;
     always @(posedge clk) f_past_valid <= 1'b1;
@@ -13,6 +22,13 @@
         assume (((fi_tmr_a == 16'd0) && (fi_tmr_b == 16'd0)) ||
                 ((fi_tmr_a == 16'd0) && (fi_tmr_c == 16'd0)) ||
                 ((fi_tmr_b == 16'd0) && (fi_tmr_c == 16'd0)));
+    end
+
+    // Same single-copy SEU model on the auxiliary {hb_rem, heater_en} TMR register.
+    always @(*) begin
+        assume (((fi_aux_a == {AUX_W{1'b0}}) && (fi_aux_b == {AUX_W{1'b0}})) ||
+                ((fi_aux_a == {AUX_W{1'b0}}) && (fi_aux_c == {AUX_W{1'b0}})) ||
+                ((fi_aux_b == {AUX_W{1'b0}}) && (fi_aux_c == {AUX_W{1'b0}})));
     end
 
     // Symbolic thermal node checked for F1 across all 10 nodes.
@@ -45,6 +61,7 @@
 
     // Reference TMR state updated without fault injection (proves ZV-FDIR-003).
     reg [15:0] f_tmr_ref;
+    reg [AUX_W-1:0] f_aux_ref;
     // Shadow F1 tracker for symbolic node f_node (down-counter matching persistence).
     reg                f_node_breach;
     reg [TH_CNT_W-1:0] f_node_rem;
@@ -70,6 +87,7 @@
     always @(posedge clk) begin
         if (rst) begin
             f_tmr_ref           <= TMR_RESET_VAL;
+            f_aux_ref           <= AUX_RESET_VAL;
             f_node_breach       <= 1'b0;
             f_node_rem          <= TH_RELOAD;
             f_node_tripped      <= 1'b0;
@@ -80,6 +98,7 @@
             f_hb_expired        <= 1'b0;
         end else begin
             f_tmr_ref <= tmr_en ? tmr_next : f_tmr_ref;
+            f_aux_ref <= {hb_rem_next, heater_en_next};
 
             // Shadow F1 updates
             f_node_breach <= f_node_breach_eff;
@@ -105,7 +124,7 @@
 
             // Shadow F2 updates
             if ((next_mode == M_BOOT) || (next_mode == M_SAFE) || (next_mode == M_SURVIVAL) ||
-                (next_cmd_2 == 16'd0))
+                !heater_en_next)
                 f_heater_cmd_seen <= 1'b0;
             else if (f_heater_load_ok)
                 f_heater_cmd_seen <= 1'b1;
@@ -136,13 +155,22 @@
             assert (shed_mask == f_tmr_ref[9:6]);
             assert (host_lost == f_tmr_ref[15]);
 
+            // ZV-FDIR-003 for u_tmr_aux ({hb_rem, heater_en}).
+            assert (((aux_reg_a == f_aux_ref) && (aux_reg_b == f_aux_ref)) ||
+                    ((aux_reg_a == f_aux_ref) && (aux_reg_c == f_aux_ref)) ||
+                    ((aux_reg_b == f_aux_ref) && (aux_reg_c == f_aux_ref)));
+            assert (aux_voted == f_aux_ref);
+
             // Legal mode encoding
             assert (mode <= M_SURVIVAL);
 
             // BOOT caps invariant
             if (mode == M_BOOT) begin
+`ifndef F_SEU_CMD2
                 assert (cmd_mw_2_q == 16'd0);
+`endif
                 assert (cmd_mw_3_q == 16'd0);
+                assert (!heater_en_v);
             end
 
             // F2: heater_gate strictly 0 during reset, BOOT, SAFE, SURVIVAL,
@@ -154,11 +182,29 @@
             assert (arm_switch || (heater_gate == 1'b0));
             assert (!heater_latched || (heater_gate == 1'b0));
             assert (!shed_mask[G_HEATER_1] || (heater_gate == 1'b0));
+`ifndef F_SEU_CMD2
             assert ((cmd_mw_2_q != 16'd0) || (heater_gate == 1'b0));
+            assert ((cmd_mw_2_q == 16'd0) || f_heater_cmd_seen);
+            // Without command-register SEUs the voted flag mirrors the command.
+            assert (heater_en_v == (cmd_mw_2_q != 16'd0));
+`endif
             assert ((heater_gate == 1'b1) || (heater_duty_q10 == 16'd0));
             assert (load_enable[G_HEATER_1] == heater_gate);
-            assert ((cmd_mw_2_q == 16'd0) || f_heater_cmd_seen);
             assert (!heater_gate || f_heater_cmd_seen);
+
+            // I1: heater-on decision rests on the voted heater_en flag only.
+            assert (!heater_gate || heater_en_v);
+            assert (!heater_en_v || f_heater_cmd_seen);
+            assert (!heater_en_v || ((mode == M_NOMINAL) || (mode == M_DEGRADED)));
+            assert (!heater_en_v || !heater_latched);
+            assert (!heater_en_v || !shed_mask[G_HEATER_1]);
+            assert (heater_gate_q == (((mode == M_NOMINAL) || (mode == M_DEGRADED)) &&
+                                      !heater_latched && !shed_mask[G_HEATER_1] && heater_en_v));
+            // I1: heater_en (hence heater_gate) cannot rise without an accepted,
+            // authorised heater_1 SET_LOAD in NOMINAL on the previous cycle,
+            // whatever happens to cmd_mw_2_q.
+            if (!$past(rst) && heater_en_v && !$past(heater_en_v))
+                assert ($past(f_heater_load_ok));
 
             // Inductive linkage for F1 (symbolic node f_node)
             assert (f_node_breach == node_red_breach_q[f_node]);
@@ -171,7 +217,10 @@
             end else begin
                 assert (heater_latched);
                 assert (!heater_gate);
+                assert (!heater_en_v);
+`ifndef F_SEU_CMD2
                 assert (cmd_mw_2_q == 16'd0);
+`endif
                 assert (red_latched_v);
                 assert ((mode == M_BOOT) || (mode == M_SAFE) || (mode == M_SURVIVAL));
                 if (f_node_above_hyst) begin
@@ -184,14 +233,18 @@
                     (heater_latched && !heater_gate && f_node_tripped));
             assert (red_latched_v || (node_red_active_q == 10'd0));
             assert (heater_latch_v || (!red_latched_v && !crit_latched_v));
+`ifndef F_SEU_CMD2
             assert (!heater_latch_v || (cmd_mw_2_q == 16'd0));
             assert (!((mode == M_SAFE) || (mode == M_SURVIVAL)) || (cmd_mw_2_q == 16'd0));
+`endif
             assert (!((mode == M_SAFE) || (mode == M_SURVIVAL)) || (cmd_mw_3_q == 16'd0));
             assert (!((mode == M_SAFE) || (mode == M_SURVIVAL)) ||
                     ((shed_mask & ZV_MODE_SAFE_CAP_LIMITED_MASK) == ZV_MODE_SAFE_CAP_LIMITED_MASK));
+`ifndef F_SEU_CMD2
             assert ((cmd_mw_2_q == 16'd0) || ((mode == M_NOMINAL) || (mode == M_DEGRADED)));
             assert ((cmd_mw_2_q == 16'd0) || !shed_mask[G_HEATER_1]);
             assert ((cmd_mw_2_q == 16'd0) || !heater_latched);
+`endif
 
             // Inductive linkage for F3 (heartbeat timeout)
             assert (f_hb_rem <= HB_RELOAD);
@@ -205,6 +258,11 @@
 
             // Single-cycle SEU observability: any injected non-zero mask on reset-free
             // previous cycle raises tmr_mismatch immediately.
+            if (!$past(rst) && (($past(fi_aux_a) != {AUX_W{1'b0}}) ||
+                                ($past(fi_aux_b) != {AUX_W{1'b0}}) ||
+                                ($past(fi_aux_c) != {AUX_W{1'b0}}))) begin
+                assert (tmr_mismatch == 1'b1);
+            end
             if (!$past(rst) && (($past(fi_tmr_a) != 16'd0) ||
                                 ($past(fi_tmr_b) != 16'd0) ||
                                 ($past(fi_tmr_c) != 16'd0))) begin
@@ -212,7 +270,13 @@
             end
 
             // Reachability checks (cover tasks verify non-vacuity).
-`ifdef F_COVER_MODES
+`ifdef F_COVER_SEU
+            // Non-vacuity of the I1 proof: an SEU makes the heater command
+            // non-zero while heater_en is 0 (heater_gate provably stays 0), and
+            // the heater can still be turned on legitimately.
+            cover ((cmd_mw_2_q != 16'd0) && !heater_en_v && (mode == M_NOMINAL) && arm_switch);
+            cover (heater_gate == 1'b1);
+`elsif F_COVER_MODES
             cover (mode == M_NOMINAL);
             cover (mode == M_DEGRADED);
             cover (mode == M_SAFE);

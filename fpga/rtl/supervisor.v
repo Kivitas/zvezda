@@ -13,6 +13,16 @@
 //   - Critical state (mode, heater_cutoff_latch, red_latched, crit_latched,
 //     shed_mask, blind summary bits, host_lost) is stored in tmr_reg (16 bits,
 //     3 kept copies + 2-of-3 majority voter + single-cycle scrub, ZV-FDIR-003).
+//   - Heater SEU hardening (review I1): the heater-on decision never depends on
+//     the unprotected 16-bit cmd_mw_2_q. A separate auxiliary tmr_reg
+//     (u_tmr_aux) triplicates a 1-bit heater_en flag plus the heartbeat
+//     countdown hb_rem. heater_en is set only by an accepted SET_LOAD to
+//     heater_1 and cleared whenever the heater command becomes 0; while it is
+//     0 the current heater command is treated as 0 mW for SET_LOAD checks, so
+//     a flip in cmd_mw_2_q alone can never turn the heater on from 0.
+//     heater_gate is a registered function of the voted next state (no
+//     combinational path from the command register to the pin), ANDed only
+//     with arm_switch and !rst so it still drops in the same cycle.
 //   - Lean iCE40UP5K architecture: one-hot decoded per-node/per-group
 //     down-counters (trip at zero, zero wide comparators or barrel shifters),
 //     single shared thermal/power limit muxes, constant-folded hysteresis
@@ -195,6 +205,7 @@ module supervisor #(
     wire [15:0] tmr_voted;
     wire [15:0] tmr_next;
     wire        tmr_en;
+    wire        tmr_main_mismatch;
 
     (* keep = "true" *)
     tmr_reg #(
@@ -213,7 +224,7 @@ module supervisor #(
         .reg_a         (tmr_state_a),
         .reg_b         (tmr_state_b),
         .reg_c         (tmr_state_c),
-        .mismatch      (tmr_mismatch),
+        .mismatch      (tmr_main_mismatch),
         .mismatch_count(tmr_mismatch_count)
     );
 
@@ -248,11 +259,22 @@ module supervisor #(
     reg [15:0] cmd_mw_2_q;
     reg [15:0] cmd_mw_3_q;
 
+`ifdef F_SEU_CMD2
+    // Formal-only SEU model on the unprotected heater command register: any
+    // single-bit flip (or none) may be applied on every capture.
+    wire [15:0] f_seu_cmd2 = $anyseq;
+    always @(*) assume ((f_seu_cmd2 & (f_seu_cmd2 - 16'd1)) == 16'd0);
+`else
+    wire [15:0] f_seu_cmd2 = 16'd0;
+`endif
+
     reg [3:0]  pwr_over_q;
     reg [3:0]  pwr_tripped_q;
     reg [3:0]  faulted_groups_q;
 
-    reg [HB_CNT_W-1:0] hb_rem_q;
+    // hb_rem_q and heater_en_v are the voted outputs of u_tmr_aux (section 5i).
+    wire [HB_CNT_W-1:0] hb_rem_q;
+    wire                heater_en_v;
     reg                hb_seen_q;
     reg                self_test_passed_q;
 
@@ -603,6 +625,7 @@ module supervisor #(
     reg [15:0] next_cmd_2;
     reg [15:0] next_cmd_3;
     reg        next_rec_accepted;
+    reg        next_heater_set;
     reg        next_ld_reject;
     reg [7:0]  next_ld_rej_reason;
     reg [15:0] next_ld_lim_val;
@@ -658,6 +681,7 @@ module supervisor #(
         next_cmd_2          = cmd_mw_2_q;
         next_cmd_3          = cmd_mw_3_q;
         next_rec_accepted   = 1'b0;
+        next_heater_set     = 1'b0;
         next_ld_reject      = 1'b0;
         next_ld_rej_reason  = ZV_TC_REASON_OK;
         next_ld_lim_val     = 16'd0;
@@ -895,7 +919,10 @@ module supervisor #(
                         ld_heats  = ZV_GROUP_HEATS_NODE_MASK_BUS_5V;
                     end
                     2'd2: begin
-                        ld_cur_mw = next_cmd_2;
+                        // Heater command counts as 0 mW unless the voted
+                        // heater_en flag is set, so any request after an SEU
+                        // on cmd_mw_2_q is checked as an increase.
+                        ld_cur_mw = heater_en_v ? next_cmd_2 : 16'd0;
                         ld_max_mw = ZV_GROUP_MAX_MW_HEATER_1;
                         ld_heats  = ZV_GROUP_HEATS_NODE_MASK_HEATER_1;
                     end
@@ -961,7 +988,10 @@ module supervisor #(
                     case (load_group[1:0])
                         2'd0:    next_cmd_0 = load_power_mw;
                         2'd1:    next_cmd_1 = load_power_mw;
-                        2'd2:    next_cmd_2 = load_power_mw;
+                        2'd2: begin
+                            next_cmd_2      = load_power_mw;
+                            next_heater_set = 1'b1;
+                        end
                         default: next_cmd_3 = load_power_mw;
                     endcase
                 end
@@ -1051,6 +1081,76 @@ module supervisor #(
     assign tmr_en = (tmr_next != tmr_voted);
 
     // -------------------------------------------------------------------------
+    // 5i. Auxiliary TMR register: {hb_rem, heater_en} (review I1)
+    // -------------------------------------------------------------------------
+    // heater_en: set by an accepted heater_1 SET_LOAD, cleared whenever the
+    // heater command becomes 0 (every FDIR path that cuts the heater zeroes
+    // next_cmd_2). It is never derived from cmd_mw_2_q alone.
+    wire heater_en_next = (next_heater_set || heater_en_v) && (next_cmd_2 != 16'd0);
+
+    reg [HB_CNT_W-1:0] hb_rem_next;
+    always @(*) begin
+        hb_rem_next = hb_rem_q;
+        if (hb_valid || next_rec_accepted)
+            hb_rem_next = HB_RELOAD;
+        else if (tick_ms && hb_active && !host_lost_v && (hb_rem_q != {HB_CNT_W{1'b0}}))
+            hb_rem_next = hb_rem_q - HB_ONE;
+    end
+
+    localparam integer AUX_W = HB_CNT_W + 1;
+    localparam [AUX_W-1:0] AUX_RESET_VAL = {HB_RELOAD, 1'b0};
+
+    wire [AUX_W-1:0] aux_voted;
+    wire             aux_mismatch;
+`ifdef FORMAL
+    // Formal SEU model for the auxiliary TMR copies: arbitrary flips in at
+    // most one copy per cycle (same fault model as u_tmr_state).
+    wire [AUX_W-1:0] fi_aux_a = $anyseq;
+    wire [AUX_W-1:0] fi_aux_b = $anyseq;
+    wire [AUX_W-1:0] fi_aux_c = $anyseq;
+`else
+    wire [AUX_W-1:0] fi_aux_a = {AUX_W{1'b0}};
+    wire [AUX_W-1:0] fi_aux_b = {AUX_W{1'b0}};
+    wire [AUX_W-1:0] fi_aux_c = {AUX_W{1'b0}};
+`endif
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire [AUX_W-1:0] aux_reg_a, aux_reg_b, aux_reg_c;
+    wire [15:0]      aux_mismatch_count;
+    /* verilator lint_on UNUSEDSIGNAL */
+
+    (* keep = "true" *)
+    tmr_reg #(
+        .WIDTH    (AUX_W),
+        .RESET_VAL(AUX_RESET_VAL),
+        .SCRUB_EN (1),
+        .COUNT_EN (0)
+    ) u_tmr_aux (
+        .clk           (clk),
+        .rst           (rst),
+        .en            (1'b1),
+        .d             ({hb_rem_next, heater_en_next}),
+        .fi_a          (fi_aux_a),
+        .fi_b          (fi_aux_b),
+        .fi_c          (fi_aux_c),
+        .voted         (aux_voted),
+        .reg_a         (aux_reg_a),
+        .reg_b         (aux_reg_b),
+        .reg_c         (aux_reg_c),
+        .mismatch      (aux_mismatch),
+        .mismatch_count(aux_mismatch_count)
+    );
+
+    assign heater_en_v = aux_voted[0];
+    assign hb_rem_q    = aux_voted[AUX_W-1:1];
+
+    // Registered heater gate computed from the voted next state.
+    reg  heater_gate_q;
+    wire heater_gate_next = ((next_mode == M_NOMINAL) || (next_mode == M_DEGRADED)) &&
+                            !next_heater_latch &&
+                            !next_shed_mask[G_HEATER_1] &&
+                            heater_en_next;
+
+    // -------------------------------------------------------------------------
     // 6. Sequential state registers
     // -------------------------------------------------------------------------
     always @(posedge clk) begin
@@ -1074,8 +1174,8 @@ module supervisor #(
             pwr_tripped_q      <= 4'd0;
             faulted_groups_q   <= 4'd0;
 
-            hb_rem_q           <= HB_RELOAD;
             hb_seen_q          <= 1'b0;
+            heater_gate_q      <= 1'b0;
             self_test_passed_q <= 1'b0;
 
             ev_valid           <= 1'b0;
@@ -1107,21 +1207,16 @@ module supervisor #(
 
             cmd_mw_0_q         <= next_cmd_0;
             cmd_mw_1_q         <= next_cmd_1;
-            cmd_mw_2_q         <= next_cmd_2;
+            cmd_mw_2_q         <= next_cmd_2 ^ f_seu_cmd2;
             cmd_mw_3_q         <= next_cmd_3;
 
             pwr_over_q         <= next_pwr_over;
             pwr_tripped_q      <= next_pwr_tripped;
             faulted_groups_q   <= next_faulted_groups;
 
-            if (hb_valid) begin
+            if (hb_valid)
                 hb_seen_q <= 1'b1;
-                hb_rem_q  <= HB_RELOAD;
-            end else if (next_rec_accepted) begin
-                hb_rem_q  <= HB_RELOAD;
-            end else if (tick_ms && hb_active && !host_lost_v && (hb_rem_q != {HB_CNT_W{1'b0}})) begin
-                hb_rem_q  <= hb_rem_q - HB_ONE;
-            end
+            heater_gate_q <= heater_gate_next;
 
             if (st_trigger)
                 self_test_passed_q <= st_ok_eff;
@@ -1156,13 +1251,11 @@ module supervisor #(
     assign sensor_blind     = blind_safe_v || blind_heater_v || blind_payload_v ||
                               blind_mfr_v || blind_other_v || (|blind_node_q);
     assign self_test_passed = self_test_passed_q;
+    // SEU observability: either TMR register disagreeing raises tmr_mismatch
+    // (tmr_mismatch_count counts u_tmr_state mismatch cycles only).
+    assign tmr_mismatch     = tmr_main_mismatch || aux_mismatch;
 
-    assign heater_gate = !rst &&
-                         ((mode_v == M_NOMINAL) || (mode_v == M_DEGRADED)) &&
-                         !heater_latch_v &&
-                         !shed_mask_v[G_HEATER_1] &&
-                         arm_switch &&
-                         (cmd_mw_2_q != 16'd0);
+    assign heater_gate = heater_gate_q && arm_switch && !rst;
 
     // Shift-add Q0.10 scaling for heater_1 (10 W = 10000 mW -> 1024; 105/1024 ~= 0.10254).
     /* verilator lint_off UNUSEDSIGNAL */

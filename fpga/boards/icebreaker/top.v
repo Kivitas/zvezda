@@ -87,6 +87,8 @@ module top (
         .CLK_HZ             (12_000_000),
         .BAUD               (115_200),
         .FAULT_INJECT_EN    (0),         // flight/board default disabled; sim/replay enables explicitly
+        .REPLAY_EN          (0),         // replay-injection (SET_INJECT_MODE) is bench-only: rejected
+                                         //   with TC_ACK reason DISABLED on the board build (review C1)
         .THERM_PERSIST_TICKS(1),         // 1 x 500 ms = 0.5 s max (0..500 ms phase; ZV_THERM_PERSIST_MS)
         .PWR_PERSIST_TICKS  (4),         // 4 x 500 ms = 2.0 s max (1.5..2.0 s phase; ZV_PWR_PERSIST_MS)
         .HB_TIMEOUT_TICKS   (11),        // 11 x 500 ms -> trips in (5.0 s, 5.5 s] (ZV-FDIR-002 > 5 s)

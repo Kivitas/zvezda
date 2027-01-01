@@ -51,12 +51,14 @@ See [`docs/telemetry-dictionary.md`](telemetry-dictionary.md) §2 for generated 
 | `0x283` | `INJECT_SAMPLE` | `u8 kind, u8 id, u16 value, u32 t_us` | `kind`: `0` thermal (`i16`), `1` power (`u16`), `2` residual (`i16`); advances tick once per `Δt >= SUP_TICK_DIV_MS × 1000 µs` |
 | `0x284` | `FAULT_INJECT` | `u8 target, u8 bit, u16 reserved` | `target`: `0` `tmr_a`, `1` `tmr_b`, `2` `tmr_c`, `3` `dup_b`; requires `FAULT_INJECT_EN=1` and `arm_switch=1` |
 | `0x285` | `PROBE_ARM` | `u16 trigger_mask, u16 pre_samples` | Arms `logic_probe.v` against `probe_in[15:0] & trigger_mask` |
-| `0x286` | `SET_INJECT_MODE` | `u8 on` | `1` = deterministic replay-injection mode (ignores external sensors, clears `inject_time_us`, `last_tick_t_us`, `dup_b_mask`) |
+| `0x286` | `SET_INJECT_MODE` | `u8 on` | `1` = deterministic replay-injection mode (ignores external sensors, clears `inject_time_us`, `last_tick_t_us`, `dup_b_mask`). **Bench-only:** accepted only if built with `REPLAY_EN=1`, else `TC_ACK` status `2` reason `17` (`DISABLED`); the iCEBreaker board build uses `REPLAY_EN=0`. Physical heater output forced to `0` while active |
 | `0x287` | `LIDAR_SECTORS` | `u16 left_mm, u16 front_mm, u16 right_mm, u8 valid_mask` | `1 mm` LSB (`0xFFFF` invalid); `valid_mask[2:0] = {right, front, left}`; feeds `fusion_vote` on ECP5 target per ADR-0005 |
 
 ## 4. Deterministic Replay-Injection Protocol & Bit-Exact Proof
 
 > **Honest Framing:** Bit-exact equivalence between the Python golden model, RTL simulation, and FPGA applies **strictly in deterministic replay-injection mode** (`0x286 SET_INJECT_MODE` + `0x283 INJECT_SAMPLE`). Live asynchronous sensor inputs and wall-clock UART arrivals are not expected to be bit-exact.
+
+> **Bench-only (`REPLAY_EN`):** replay-injection exists only in builds with `REPLAY_EN=1` (simulation, Verilator harness, bench images). In inject mode the supervisor tick, and therefore the `HEARTBEAT` watchdog, advances only on `INJECT_SAMPLE`, so the physical heater outputs (`heater_gate_o`, `load_enable_o[2]`) are forced to `0` for as long as inject mode is active. `0x230 HK` flags/duty and `0x270 PROBE` bit 3 still report the supervisor's internal heater decision, which keeps replay byte-exact. The flight/board build (`REPLAY_EN=0`) rejects `SET_INJECT_MODE` with reason `DISABLED`. A `REPLAY_EN=1` image no longer fits the iCE40UP5K (5,293 / 5,280 LCs), so hardware replay needs the ECP5 target.
 
 1. Host sends `0x286 SET_INJECT_MODE(on=1)` to detach live sensor inputs and zero `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`.
 2. Host streams `0x283 INJECT_SAMPLE` packets with explicit message timestamps `t_us`. When `t_us - last_tick_t_us >= SUP_TICK_DIV_MS × 1000 µs`, `sup_tick_ms_inj` pulses **once** per packet (multi-tick jumps are not expanded into multiple pulses).
@@ -92,7 +94,7 @@ Triggerable event bits are placed in `[15:0]` of the canonical 32-bit `0x270 PRO
 
 Per [`docs/adr/0005-ice40-start-ecp5-fallback.md`](adr/0005-ice40-start-ecp5-fallback.md), the iCEBreaker (`iCE40UP5K-SG48`) target serves as the Stage 4 evaluation platform and moves to ULX3S (`ECP5`) if utilization exceeds `~70 %` (`3,696 LCs`) or timing/TMR expansion runs out of headroom. Measured [`fpga/reports/utilization.json`](../fpga/reports/utilization.json) reports:
 
-- **Logic cells:** `5,235 / 5,280` (`99.2 %`, exceeds `70 %` threshold)
+- **Logic cells:** `5,235 / 5,280` (`99.2 %`, exceeds `70 %` threshold). This is the pre-C1/I1 snapshot, in which the board image still contained the replay datapath. The current board build (`REPLAY_EN=0`) is `3,120 / 5,280` LCs at `14.5 MHz` because Yosys removes the plausibility/CUSUM/DMR and sample paths that only `INJECT_SAMPLE` fed; see `fpga/STATUS.md`
 - **Primitives:** `4,651 SB_LUT4`, `1,724 SB_DFF*`, `5 / 30 SB_RAM40_4K`, `48 / 48` `u_tmr_state` FFs preserved (`A=16, B=16, C=16`), `cusum_a=53 / cusum_b=53` DMR FFs preserved
 - **Timing:** `Fmax = 9.97 MHz` vs `12.00 MHz` target (`timing_met: false`)
 - **Decision:** **`ecp5_fallback_recommended: true`** — Stage 5 `fusion_vote.v` (`628 SB_LUT4`, `59 FFs`, `231 SB_CARRY` standalone), TC `0x287 LIDAR_SECTORS`, and banked multi-node `plausibility` are held for the ULX3S/ECP5 migration rather than squeezed into the 99 %-full iCE40UP5K image.

@@ -57,7 +57,7 @@ VERILATOR_BIN := $(VERILATOR_DIR)/Vzvezda_avionics
 REPLAY_TC_BIN := $(BUILD_DIR)/replay_tcs.bin
 VERILATOR_TM  := $(BUILD_DIR)/verilator_tm.bin
 
-FORMAL_SPECS := crc16 ccsds_framer plausibility tmr_voter supervisor
+FORMAL_SPECS := crc16 ccsds_framer plausibility tmr_voter supervisor avionics_safety
 
 .PHONY: all lint sim sim-verilator formal synth pnr pnr-exploratory pnr-report-exploratory pack report report-only clean
 
@@ -80,7 +80,7 @@ sim-verilator: $(BUILD_DIR)
 	$(VERILATOR) --cc --exe --build -j 0 -Wno-fatal -Wno-WIDTHTRUNC \
 		-I$(RTL_DIR) -y $(RTL_DIR) \
 		-GCLK_HZ=12000000 -GBAUD=3000000 \
-		-GFAULT_INJECT_EN=1 -GTHERM_PERSIST_TICKS=2 -GPWR_PERSIST_TICKS=2 \
+		-GFAULT_INJECT_EN=1 -GREPLAY_EN=1 -GTHERM_PERSIST_TICKS=2 -GPWR_PERSIST_TICKS=2 \
 		-GHB_TIMEOUT_TICKS=20 -GAUTO_SELF_TEST=1 -GHB_REQUIRE_FROM_BOOT=1 \
 		-GSCRUB_EN=1 -GCUSUM_K=32 -GCUSUM_H=305 -GPROBE_DEPTH=16 \
 		-CFLAGS "-O2 -DSIM_CLK_HZ=12000000 -DSIM_BAUD=3000000" \

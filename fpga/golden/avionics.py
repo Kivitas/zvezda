@@ -23,6 +23,14 @@ Replay-injection timing convention:
     (``fi_active=0``). Once ``done`` rises, ``0x270 PROBE`` chunks of up to 8
     uint32 words follow immediately after that TC's other TM packets.
 
+Bench-only replay (review C1): ``replay_en`` mirrors the RTL ``REPLAY_EN``
+parameter. With ``replay_en=0`` (iCEBreaker board build) ``SET_INJECT_MODE`` is
+rejected with ``TC_ACK`` status 2 / ``TC_REASON_DISABLED`` and inject mode never
+activates. The model defaults to ``replay_en=1`` because it only models replay.
+While inject mode is active the physical heater pin is forced to 0
+(:meth:`AvionicsGolden.heater_pin`); TM still reports the supervisor's internal
+heater decision.
+
 Canonical packed 32-bit ``logic_probe`` word layout (event bits in ``[15:0]``):
   ``[2:0] mode[2:0]``, ``[3] heater_gate``, ``[4] tmr_mismatch`` (``0x0010``),
   ``[5] dup_mismatch`` (``0x0020``), ``[6] fi_active`` (``0x0040``),
@@ -121,6 +129,7 @@ class AvionicsGolden:
         self,
         *,
         fault_inject_en: int = 1,
+        replay_en: int = 1,
         therm_persist_ticks: int = 500,
         pwr_persist_ticks: int = 2000,
         hb_timeout_ticks: int = 5000,
@@ -135,6 +144,7 @@ class AvionicsGolden:
         sup_tick_div_ms: int = 1,
     ) -> None:
         self.fault_inject_en = 1 if int(fault_inject_en) != 0 else 0
+        self.replay_en = 1 if int(replay_en) != 0 else 0
         self.cusum_k = int(cusum_k) & 0xFFFF
         self.cusum_h = int(cusum_h) & 0xFFFFFFFF
         self.cusum_g_w = int(cusum_g_w)
@@ -187,6 +197,12 @@ class AvionicsGolden:
         self.uptime_s: int = 0
         self.probe_done_d: bool = False
         self.probe_dump_pending: bool = False
+
+    def heater_pin(self) -> int:
+        """Physical ``heater_gate_o``: supervisor gate ANDed with ``!inject_mode``."""
+        if self.inject_mode:
+            return 0
+        return self.sup.outputs(arm_switch=self.arm_switch).heater_gate
 
     def _probe_word(self, sup_out: SupervisorOutputs, fi_active: int) -> int:
         return (
@@ -326,6 +342,8 @@ class AvionicsGolden:
         if apid == APID_TC_SET_INJECT_MODE:
             if n != 1:
                 return self._emit_pending(ack=(apid, seq, TC_ACK_REJECTED, TC_REASON_BAD_LEN))
+            if not self.replay_en:
+                return self._emit_pending(ack=(apid, seq, TC_ACK_REJECTED, TC_REASON_DISABLED))
             on = payload[0] & 1
             self.inject_mode = on
             if on:

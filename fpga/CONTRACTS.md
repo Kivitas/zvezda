@@ -99,7 +99,7 @@ Mode codes: 0 BOOT, 1 NOMINAL, 2 DEGRADED, 3 SAFE, 4 SURVIVAL (same order as `zv
 | 0x283 | INJECT_SAMPLE | `u8 kind(0 thermal,1 power,2 residual), u8 id, u16 value (i16 for thermal/residual), u32 t_us` (replay-injection mode; tick advances on `Δt >= SUP_TICK_DIV_MS × 1000 µs`, multi-tick jumps pulse `sup_tick_ms_inj` once) |
 | 0x284 | FAULT_INJECT | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (requires `FAULT_INJECT_EN=1` and `arm_switch=1`; otherwise rejected with `TC_ACK` status 2) |
 | 0x285 | PROBE_ARM | `u16 trigger_mask, u16 pre_samples` |
-| 0x286 | SET_INJECT_MODE | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE; entering mode clears `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`) |
+| 0x286 | SET_INJECT_MODE | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE; entering mode clears `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`). **Bench-only:** accepted only when build parameter `REPLAY_EN=1`; otherwise rejected with `TC_ACK` status 2, reason 17 `DISABLED` (iCEBreaker board build: `REPLAY_EN=0`). While inject mode is active the physical heater output (`heater_gate_o`, `load_enable_o[2]`) is forced to 0 |
 | 0x287 | LIDAR_SECTORS | `u16 left_mm, u16 front_mm, u16 right_mm, u8 valid_mask` (unsigned 1 mm LSB; `valid_mask` bits `[2:0]` = `{right, front, left}`; `0xFFFF` = invalid; feeds `fusion_vote` on ECP5 target per ADR-0005) |
 
 A TC with a bad CRC is dropped and counted (`rx_crc_errors`); a well-formed TC that fails a check gets
@@ -122,7 +122,10 @@ Required properties (formal where marked):
 - Power-up: all loads at BOOT caps (heater 0).
 
 The mode/limit state registers are triplicated through `tmr_voter`; the residual/CUSUM pipeline uses
-`dup_compare`. A single bit flip in one TMR copy never changes an output (ZV-FDIR-003, formal on the
+`dup_compare`. A second small `tmr_reg` (`u_tmr_aux`) triplicates the heartbeat countdown `hb_rem`
+and a 1-bit `heater_en` flag; the heater-on decision (`heater_gate`, registered from the voted next
+state) depends only on voted state, so an SEU in the unprotected 16-bit heater command can change the
+reported power/duty but can never turn the heater on from 0 (formal `supervisor.sby` task `prove_seu`). A single bit flip in one TMR copy never changes an output (ZV-FDIR-003, formal on the
 voter + cocotb with `fault_injector`).
 
 ## Bit-exact claim
@@ -146,7 +149,11 @@ Icarus, and Verilator. Live asynchronous inputs are not expected to be bit-exact
   `plausibility.v` instance across all thermal nodes in replay-injection mode, so interleaved
   multi-node `INJECT_SAMPLE` streams share one rate/stuck reference. Multi-node banked plausibility
   is queued for the ECP5 migration per ADR-0005.
-- **Board defaults & external passives:** `boards/icebreaker/top.v` defaults to `FAULT_INJECT_EN(0)`,
+- **Replay-injection is bench-only:** `zvezda_avionics` defaults to `REPLAY_EN=0` and `FAULT_INJECT_EN=0`;
+  testbenches and the Verilator replay set both to 1 explicitly. In inject mode the supervisor tick (and
+  the heartbeat watchdog) advances only on `INJECT_SAMPLE`, which is why the physical heater pin is
+  forced to 0 there (formal `avionics_safety.sby`).
+- **Board defaults & external passives:** `boards/icebreaker/top.v` defaults to `FAULT_INJECT_EN(0)`, `REPLAY_EN(0)`,
   `SUP_TICK_DIV_MS(500)`, `HB_TIMEOUT_TICKS(11)` (guaranteeing `> 5.0 s` heartbeat timeout without
   starving the shared tick divider), and `CUSUM_G_W(17)`. Hardware requires an external 10 kΩ
   pull-down resistor on `arm_switch` and external 2.2–4.7 kΩ pull-ups on `i2c_scl`/`i2c_sda`.

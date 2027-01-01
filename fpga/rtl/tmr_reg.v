@@ -1,11 +1,13 @@
 // Triplicated register wrapper with tmr_voter, optional single-cycle scrub,
-// fault-injection XOR masks, and a 16-bit saturating mismatch counter.
+// fault-injection XOR masks, and a 16-bit saturating mismatch counter
+// (COUNT_EN=0 removes the counter for small auxiliary registers).
 // Triplicated storage registers carry keep/syn_preserve attributes so Yosys
 // never merges the three copies even if fault masks are tied low.
 module tmr_reg #(
     parameter             WIDTH     = 8,
     parameter [WIDTH-1:0] RESET_VAL = {WIDTH{1'b0}},
-    parameter             SCRUB_EN  = 1
+    parameter             SCRUB_EN  = 1,
+    parameter             COUNT_EN  = 1   // 0: mismatch_count tied to 0 (saves a 16-bit counter)
 ) (
     input  wire             clk,
     input  wire             rst,
@@ -77,7 +79,7 @@ module tmr_reg #(
     always @(posedge clk) begin
         if (rst)
             mismatch_count <= 16'd0;
-        else if (mismatch && (mismatch_count != 16'hFFFF))
+        else if ((COUNT_EN != 0) && mismatch && (mismatch_count != 16'hFFFF))
             mismatch_count <= mismatch_count + 16'd1;
     end
 

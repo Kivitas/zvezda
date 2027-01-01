@@ -9,7 +9,7 @@ Regenerate: `python3 tools/gen_telemetry_dict.py` · Check: `python3 tools/gen_t
 |---|---|
 | `core/zvezda/ccsds/apids.py` | `3549b5d326f32218fa713f47ee28a72e3a2981da317fbe9d7246ea3ac527ed45` |
 | `proto/zvezda.proto` | `1599cbb7a44e4842af38772866f6532c1938c948017ae573a96b023bf2fc4d52` |
-| `fpga/CONTRACTS.md` | `e59a9ac6124621714903298bdc344fb8553735585423bab9297faef3b003797f` |
+| `fpga/CONTRACTS.md` | `3844cc6d87abe08117ce704f7fd69ba6a4ba59077a3ec89d05df62bdc6207dbd` |
 | `config/thermal/spacecraft.yaml` | `c47ebe886c9e1960f9677aa52ca73d7f171d0d5314312c7906e8d622d8a8fd06` |
 | `config/thermal/lab_rig.yaml` | `7768e7fd5643dbb92c767107698e032d4c3784218e2a1863d35960b161eaad7e` |
 | `config/fdir/supervisor.yaml` | `d9e52cc4719a43755cec9ac2fd9be47cf7c374df0c173d09d3d9fe3c40efbce6` |
@@ -97,7 +97,7 @@ Parsed from `fpga/CONTRACTS.md` (UART 115200 8N1 default, big-endian network byt
 | `0x283` | `TC` | `INJECT_SAMPLE` | `u8 kind(0 thermal,1 power,2 residual), u8 id, u16 value (i16 for thermal/residual), u32 t_us` (replay-injection mode; tick advances on `Δt >= SUP_TICK_DIV_MS × 1000 µs`, multi-tick jumps pulse `sup_tick_ms_inj` once) | value: 1/128 °C (int16) or 1 mW (uint16); t_us: 1 µs (uint32) |
 | `0x284` | `TC` | `FAULT_INJECT` | `u8 target(0 tmr_a,1 tmr_b,2 tmr_c,3 dup_b), u8 bit, u16 reserved` (requires `FAULT_INJECT_EN=1` and `arm_switch=1`; otherwise rejected with `TC_ACK` status 2) | target enum (0..3); bit index uint8 |
 | `0x285` | `TC` | `PROBE_ARM` | `u16 trigger_mask, u16 pre_samples` | trigger_mask uint16; pre_samples count |
-| `0x286` | `TC` | `SET_INJECT_MODE` | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE; entering mode clears `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`) | on: bool uint8 (0/1) |
+| `0x286` | `TC` | `SET_INJECT_MODE` | `u8 on` (replay-injection: external sensor inputs ignored, samples come from INJECT_SAMPLE; entering mode clears `inject_time_us`, `last_tick_t_us`, and `dup_b_mask`). **Bench-only:** accepted only when build parameter `REPLAY_EN=1`; otherwise rejected with `TC_ACK` status 2, reason 17 `DISABLED` (iCEBreaker board build: `REPLAY_EN=0`). While inject mode is active the physical heater output (`heater_gate_o`, `load_enable_o[2]`) is forced to 0 | on: bool uint8 (0/1) |
 | `0x287` | `TC` | `LIDAR_SECTORS` | `u16 left_mm, u16 front_mm, u16 right_mm, u8 valid_mask` (unsigned 1 mm LSB; `valid_mask` bits `[2:0]` = `{right, front, left}`; `0xFFFF` = invalid; feeds `fusion_vote` on ECP5 target per ADR-0005) | left_mm/front_mm/right_mm: 1 mm (uint16, 0xFFFF invalid); valid_mask: bits [2:0] {right, front, left} |
 
 > **Note:** FPGA `Mode` (`0..4` in `0x221 MODE` and `0x230 HK`) has a **`-1` offset** relative to Protobuf `enum Mode` (`1..5`); valid FPGA APIDs span `0x200–0x2FF` (`0x200–0x27F` TM, `0x280–0x2FF` TC) per `fpga/CONTRACTS.md`.

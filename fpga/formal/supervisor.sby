@@ -8,6 +8,13 @@
 # cover_f1_rec:  F1 recovery back to NOMINAL after red trip + hysteresis clear.
 # cover_f3:      F3 heartbeat timeout (f_hb_expired && mode==SAFE).
 # cover_tmr:     TMR single-copy mismatch masking and mismatch_count increment.
+# prove_seu:     same proof plus an SEU assumption on the unprotected heater
+#                command register cmd_mw_2_q (any single-bit flip per capture,
+#                -DF_SEU_CMD2; review I1): heater_gate implies the voted
+#                heater_en flag, and heater_en only rises on an accepted,
+#                authorised heater SET_LOAD in NOMINAL.
+# cover_seu:     non-vacuity of prove_seu (SEU-corrupted non-zero command with
+#                heater_en=0 in NOMINAL, and a legitimate heater_gate==1).
 #
 # Cover tasks run `smtbmc --nopresat --unroll z3` with `chformal -assert -remove`
 # and dead-cone pruning (sound because `prove` verifies all assertions
@@ -20,6 +27,8 @@ cover_f1_trip
 cover_f1_rec
 cover_f3
 cover_tmr
+prove_seu
+cover_seu
 
 [options]
 prove: mode prove
@@ -39,6 +48,11 @@ cover_f3: vcd off
 cover_tmr: mode cover
 cover_tmr: depth 5
 cover_tmr: vcd off
+prove_seu: mode prove
+prove_seu: depth 20
+cover_seu: mode cover
+cover_seu: depth 6
+cover_seu: vcd off
 
 [engines]
 prove: abc pdr
@@ -47,6 +61,8 @@ cover_f1_trip: smtbmc --nopresat --unroll z3
 cover_f1_rec: smtbmc --nopresat --unroll z3
 cover_f3: smtbmc --nopresat --unroll z3
 cover_tmr: smtbmc --nopresat --unroll z3
+prove_seu: abc pdr
+cover_seu: smtbmc --nopresat --unroll z3
 
 [script]
 read_verilog tmr_voter.v
@@ -57,10 +73,14 @@ cover_f1_trip: read_verilog -formal -DFORMAL -DF_COVER_F1_TRIP supervisor.v
 cover_f1_rec: read_verilog -formal -DFORMAL -DF_COVER_F1_REC supervisor.v
 cover_f3: read_verilog -formal -DFORMAL -DF_COVER_F3 supervisor.v
 cover_tmr: read_verilog -formal -DFORMAL -DF_COVER_TMR supervisor.v
+prove_seu: read_verilog -formal -DFORMAL -DF_SEU_CMD2 supervisor.v
+cover_seu: read_verilog -formal -DFORMAL -DF_SEU_CMD2 -DF_COVER_SEU supervisor.v
 chparam -set THERM_PERSIST_TICKS 2 -set PWR_PERSIST_TICKS 2 -set HB_TIMEOUT_TICKS 3 -set AUTO_SELF_TEST 1 -set HB_REQUIRE_FROM_BOOT 1 supervisor
 prep -flatten -top supervisor
 prove: chformal -cover -remove
 prove: setundef -anyseq
+prove_seu: chformal -cover -remove
+prove_seu: setundef -anyseq
 cover_modes: chformal -assert -remove
 cover_modes: setattr -unset keep
 cover_modes: delete -output
@@ -76,6 +96,9 @@ cover_f3: delete -output
 cover_tmr: chformal -assert -remove
 cover_tmr: setattr -unset keep
 cover_tmr: delete -output
+cover_seu: chformal -assert -remove
+cover_seu: setattr -unset keep
+cover_seu: delete -output
 opt -full
 
 [files]

@@ -24,10 +24,23 @@
 //   flipped then scrubbed). Every TC produces a 0x240 TC_ACK; bad-CRC TCs are
 //   dropped silently and counted in rx_crc_errors. HEARTBEAT in inject mode
 //   also emits 0x230 HK.
+//
+// Replay-injection is a bench-only feature (review C1):
+//   - SET_INJECT_MODE is accepted only when REPLAY_EN == 1; otherwise it is
+//     rejected with TC_ACK status 2 / reason DISABLED and inject_mode stays
+//     constant 0 (synthesis removes the injection datapath). The iCEBreaker
+//     flight/board build sets REPLAY_EN = 0.
+//   - While inject_mode == 1 the supervisor tick comes only from INJECT_SAMPLE
+//     (deterministic replay), so the heartbeat watchdog does not advance in
+//     real time. The physical heater output (heater_gate_o and
+//     load_enable_o[2]) is therefore forced to 0 whenever inject_mode == 1;
+//     TM (HK flags/duty, PROBE bit 3) and dbg_heater_gate still report the
+//     supervisor's internal heater decision so replay stays bit-exact.
 module zvezda_avionics #(
     parameter integer CLK_HZ              = 12_000_000,
     parameter integer BAUD                = 115_200,
-    parameter integer FAULT_INJECT_EN     = 1,
+    parameter integer FAULT_INJECT_EN     = 0,         // bench/sim only; set explicitly
+    parameter integer REPLAY_EN           = 0,         // bench/sim only: allow SET_INJECT_MODE
     parameter integer THERM_PERSIST_TICKS = 500,       // ZV_THERM_PERSIST_MS
     parameter integer PWR_PERSIST_TICKS   = 2000,      // ZV_PWR_PERSIST_MS
     parameter integer HB_TIMEOUT_TICKS    = 5000,      // ZV_HEARTBEAT_TIMEOUT_MS
@@ -186,7 +199,10 @@ module zvezda_avionics #(
         end
     endgenerate
 
-    reg        inject_mode_q;
+    // inject_mode_q is constant 0 unless REPLAY_EN != 0 (the raw flip-flop is
+    // also only ever written with 1 when REPLAY_EN != 0).
+    reg        inject_mode_r;
+    wire       inject_mode_q = (REPLAY_EN != 0) && inject_mode_r;
     reg [31:0] inject_time_q;
     reg [31:0] last_tick_t_us_q;
 
@@ -625,8 +641,12 @@ module zvezda_avionics #(
                                 (sup_tmr_state_b & sup_tmr_state_c) |
                                 (sup_tmr_state_a & sup_tmr_state_c);
 
-    assign heater_gate_o = sup_heater_gate;
-    assign load_enable_o = sup_load_enable;
+    // Physical heater output is hard-off in replay-injection mode (review C1):
+    // the injected tick freezes the heartbeat watchdog, so the pin must not
+    // depend on the supervisor while inject_mode is active.
+    wire   heater_pin = sup_heater_gate && !inject_mode_q;
+    assign heater_gate_o = heater_pin;
+    assign load_enable_o = {sup_load_enable[3], heater_pin, sup_load_enable[1:0]};
     assign mode_o        = sup_mode;
 
     // -------------------------------------------------------------------------
@@ -867,7 +887,7 @@ module zvezda_avionics #(
 
     always @(posedge clk) begin
         if (rst) begin
-            inject_mode_q       <= 1'b0;
+            inject_mode_r       <= 1'b0;
             inject_time_q       <= 32'd0;
             last_tick_t_us_q    <= 32'd0;
             dup_b_mask_q        <= 16'd0;
@@ -1039,8 +1059,14 @@ module zvezda_avionics #(
                                 ack_reason_q <= ZV_TC_REASON_BAD_LEN[4:0];
                                 tc_state     <= TC_RECV;
                                 tc_rx_len_q  <= 4'd0;
+                            end else if (REPLAY_EN == 0) begin
+                                pend_ack     <= 1'b1;
+                                ack_status_q <= ZV_TC_ACK_REJECTED[1:0];
+                                ack_reason_q <= ZV_TC_REASON_DISABLED[4:0];
+                                tc_state     <= TC_RECV;
+                                tc_rx_len_q  <= 4'd0;
                             end else begin
-                                inject_mode_q <= tc_buf_0[0];
+                                inject_mode_r <= tc_buf_0[0];
                                 if (tc_buf_0[0]) begin
                                     inject_time_q    <= 32'd0;
                                     last_tick_t_us_q <= 32'd0;
@@ -1532,4 +1558,8 @@ module zvezda_avionics #(
     assign dbg_inject_mode        = inject_mode_q;
     assign dbg_tmr_mismatch_count = sup_tmr_mismatch_count;
     assign dbg_dup_mismatch_count = dup_mismatch_count;
+
+`ifdef FORMAL
+    `include "avionics_props.vh"
+`endif
 endmodule
